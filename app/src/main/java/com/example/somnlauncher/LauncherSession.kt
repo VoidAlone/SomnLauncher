@@ -11,7 +11,6 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import androidx.activity.ComponentActivity
-import java.lang.ref.WeakReference
 
 private const val LAUNCHER_TAG = "SomnLauncher"
 
@@ -22,12 +21,7 @@ class LauncherSession(private val application: Application) {
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var discoveryStarted = false
-    private var explicitWorkspaceHost: WeakReference<ComponentActivity>? = null
-
-    var onSecondaryPowerTransition: ((SecondaryDisplayPowerState, SecondaryDisplayPowerState) -> Unit)? = null
-    val secondaryDisplayCoordinator = SecondaryDisplayCoordinator(application, displayManager, state) { previous, current ->
-        onSecondaryPowerTransition?.invoke(previous, current)
-    }
+    val secondaryDisplayCoordinator = SecondaryDisplayCoordinator(application, displayManager, state)
 
     /** Installed by MainActivity only while the Presentation fallback exists. */
     var beforeSecondaryLaunch: (() -> Unit)? = null
@@ -105,12 +99,12 @@ class LauncherSession(private val application: Application) {
     }
 
     fun launchExplicitSecondaryWorkspace(displayId: Int, reason: String) {
+        secondaryDisplayCoordinator.refreshTopology("workspace_request")
         val target = displayManager.getDisplay(displayId)
         val powerState = secondaryDisplayCoordinator.resolve(target)
-        if (target?.isValid != true || displayId == android.view.Display.DEFAULT_DISPLAY || powerState != SecondaryDisplayPowerState.ON) {
-            if (target?.isValid == true && displayId != android.view.Display.DEFAULT_DISPLAY) {
-                state.updateDisplays(displayId, powerState)
-            }
+        if (target?.isValid != true || displayId == android.view.Display.DEFAULT_DISPLAY ||
+            !secondaryDisplayCoordinator.isCandidateDisplay(displayId) || powerState != SecondaryDisplayPowerState.ON
+        ) {
             state.updateStatus(
                 if (powerState == SecondaryDisplayPowerState.OFF) "Secondary workspace not started: display is off"
                 else "Secondary workspace not started: invalid target display"
@@ -118,7 +112,7 @@ class LauncherSession(private val application: Application) {
             Log.w(LAUNCHER_TAG, "event=secondary_workspace_rejected reason=$reason displayId=$displayId powerState=$powerState")
             return
         }
-        if (state.hasSecondaryActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME)) {
+        if (secondaryDisplayCoordinator.hasActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME, displayId)) {
             state.updateStatus("Native secondary Home is active")
             Log.i(LAUNCHER_TAG, "event=secondary_workspace_skipped reason=native_home_present source=$reason displayId=$displayId")
             return
@@ -134,35 +128,6 @@ class LauncherSession(private val application: Application) {
         application.startActivity(intent, options.toBundle())
         state.updateStatus("Secondary workspace requested on display $displayId")
         Log.i(LAUNCHER_TAG, "event=secondary_workspace_requested reason=$reason displayId=$displayId")
-    }
-
-    fun registerSecondaryHost(host: ComponentActivity, role: SecondaryActivityRole): Boolean {
-        if (role == SecondaryActivityRole.EXPLICIT_WORKSPACE &&
-            state.hasSecondaryActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME)
-        ) {
-            Log.i(LAUNCHER_TAG, "event=secondary_host_rejected role=$role reason=native_home_present displayId=${host.display?.displayId}")
-            return false
-        }
-
-        state.registerSecondaryActivity(role)
-        if (role == SecondaryActivityRole.EXPLICIT_WORKSPACE) {
-            explicitWorkspaceHost = WeakReference(host)
-        } else {
-            val explicit = explicitWorkspaceHost?.get()
-            explicitWorkspaceHost = null
-            if (explicit != null && explicit !== host && !explicit.isFinishing) {
-                Log.i(LAUNCHER_TAG, "event=explicit_workspace_retired reason=native_home_started displayId=${explicit.display?.displayId}")
-                explicit.finish()
-            }
-        }
-        return true
-    }
-
-    fun unregisterSecondaryHost(host: ComponentActivity, role: SecondaryActivityRole) {
-        if (role == SecondaryActivityRole.EXPLICIT_WORKSPACE && explicitWorkspaceHost?.get() === host) {
-            explicitWorkspaceHost = null
-        }
-        state.unregisterSecondaryActivity(role)
     }
 
     fun activateSelection(host: ComponentActivity, surface: LauncherSurface) {
@@ -183,6 +148,9 @@ class LauncherSession(private val application: Application) {
             state.updateStatus("Nothing is selected")
             return
         }
+        if (surface == LauncherSurface.SECONDARY) {
+            secondaryDisplayCoordinator.refreshTopology("secondary_app_launch")
+        }
         val targetDisplayId = when (surface) {
             LauncherSurface.PRIMARY -> state.primaryDisplayId
             LauncherSurface.SECONDARY -> state.secondaryDisplayId
@@ -194,8 +162,7 @@ class LauncherSession(private val application: Application) {
         }
         if (surface == LauncherSurface.SECONDARY) {
             val powerState = secondaryDisplayCoordinator.resolve(targetDisplay)
-            state.updateDisplays(targetDisplayId, powerState)
-            if (!state.secondaryLaunchEligible) {
+            if (targetDisplayId != state.secondaryDisplayId || powerState != SecondaryDisplayPowerState.ON || !state.secondaryLaunchEligible) {
                 state.updateStatus(
                     if (!state.secondaryDisplayUsable) "Secondary display is off"
                     else "Secondary workspace is idle"

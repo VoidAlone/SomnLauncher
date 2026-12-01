@@ -254,16 +254,12 @@ class LauncherStateTest {
 
     @Test
     fun nativeSecondaryPresenceTakesPrecedenceOverExplicitWorkspace() {
-        val state = LauncherState()
-        state.registerSecondaryActivity(SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.registerSecondaryActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME)
+        val registry = SecondaryHostRegistry()
+        registry.updateTopology(4, SecondaryDisplayPowerState.ON)
+        registry.registerActivity(Any(), SecondaryActivityRole.EXPLICIT_WORKSPACE, 4)
+        registry.registerActivity(Any(), SecondaryActivityRole.NATIVE_SECONDARY_HOME, 4)
 
-        assertEquals(SecondaryActivityRole.NATIVE_SECONDARY_HOME, state.secondaryActivityRole)
-        assertTrue(state.hasSecondaryActivity(SecondaryActivityRole.EXPLICIT_WORKSPACE))
-        assertTrue(state.hasSecondaryActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME))
-
-        state.unregisterSecondaryActivity(SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        assertEquals(SecondaryActivityRole.NATIVE_SECONDARY_HOME, state.secondaryActivityRole)
+        assertEquals(SecondaryActivityRole.NATIVE_SECONDARY_HOME, registry.summary().preferredActivityRole)
     }
 
     @Test
@@ -334,4 +330,28 @@ class LauncherStateTest {
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
         assertEquals(SecondaryBehavior.ACTIVE, state.effectiveSecondaryBehavior)
     }
+}
+
+private fun LauncherState.updateDisplays(
+    displayId: Int?,
+    powerState: SecondaryDisplayPowerState =
+        if (displayId == null) SecondaryDisplayPowerState.UNAVAILABLE else SecondaryDisplayPowerState.ON
+) {
+    consumeSecondarySummary(
+        secondaryTopology.copy(
+            candidateDisplayId = displayId,
+            candidatePowerState = if (displayId == null) SecondaryDisplayPowerState.UNAVAILABLE else powerState
+        )
+    )
+}
+
+private fun LauncherState.updateSecondaryActivity(present: Boolean, role: SecondaryActivityRole? = null) {
+    consumeSecondarySummary(
+        secondaryTopology.copy(
+            activityPresent = present,
+            preferredActivityRole = if (present) role else null,
+            preferredHostDisplayId = if (present) secondaryDisplayId else null,
+            preferredHostLifecycle = if (present) SecondaryHostLifecycle.CREATED else null
+        )
+    )
 }

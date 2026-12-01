@@ -182,7 +182,7 @@
 
 - Added `SecondaryDisplayPowerState` (`UNAVAILABLE`, `OFF`, `ON`). Public `Display.state` remains the generic classifier, accepting only `STATE_ON` as interactive. The initial assumption that this alone represented Thor physical blanking was incorrect: Thor may retain an enabled logical display while the panel is dark.
 - `requestedSecondaryBehavior` is the sole mutable ACTIVE/IDLE preference. `effectiveSecondaryBehavior`, `secondaryDisplayUsable`, `secondaryInteractive`, and `secondaryLaunchEligible` are derived. OFF therefore produces effective IDLE without overwriting requested ACTIVE or page/selection state.
-- Main retains a valid OFF display identity, updates state from display-listener callbacks, suppresses dark-panel Presentation/workspace starts, and performs at most one existing-policy restoration check on an OFF→ON transition while Main is started/focused. Existing hosts are not destroyed solely because their display turns OFF.
+- Superseded lifecycle detail: Main formerly owned display-listener refreshes. Pass 1 below moves that lifetime and state publication into the process coordinator; Main now only subscribes to transitions. The OFF identity, suppression, focused restoration, and non-destruction behavior remains current.
 - Y/focus and secondary launches reject OFF truthfully. X while OFF reports “Secondary display is off” and leaves the requested mode unchanged. UI distinguishes display ON/OFF/UNAVAILABLE and requested versus effective mode without claiming Somn controlled panel power.
 
 ### Verification and manual checkpoint
@@ -203,3 +203,17 @@
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` passed. Pure tests cover exact identity recognition, generic mode isolation, Thor modes 0/1/2, unknown fallback, public-OFF precedence, and focus/request invariants across OEM mode transitions.
 - `adb install -r` succeeded and default HOME remained `com.example.somnlauncher/.MainActivity`. Live read-only values were `dual_screen_display_mode=1`, manufacturer `AYN`, model `AYN Thor`, device `kalama`.
 - Logs reported `recognizedAynThor=true observerRegistered=true`, then `raw=1 parsed=1 ... derivedState=OFF`, with requested ACTIVE/effective IDLE. Normal primary restoration created only display-0 Home task 1119; no secondary Somn task appeared. No connected test, setting write, power toggle, or secondary wake was performed.
+
+## Pass 1 lifecycle/display stabilization (2026-12-01)
+
+- `SecondaryDisplayCoordinator` now owns process-lifetime display discovery/listening, the read-only Thor observer, deterministic candidate selection, and identity-token records for native Home, explicit workspace, and Presentation hosts. Records include actual display and lifecycle presence; only records on the current candidate contribute to the one-secondary UI summary.
+- `LauncherState` consumes `SecondaryTopologySummary` and retains UI/user state and invariants. The former role counters, mutable activity/presentation presence, and Activity-authored secondary display state were removed. Runtime hosts and display IDs remain process-only.
+- Overlapping recreation instances are independent. Native registration retires every live explicit host on the same display; stale unregister and old Presentation dismiss callbacks affect only their own identity. Native rejection/destruction marks restoration pending, but does not launch anything immediately.
+- Both generic display callbacks and Thor setting changes use one OFF/UNAVAILABLE→ON transition policy. Ordinary-app Presentation restoration requires requested ACTIVE plus a started, focused Main with no candidate surface. Home restoration continues through the delayed primary-focus policy. Presentation Dialog cancellation is disabled; semantic/system Back remains contained by the existing launcher Back policy.
+- Main's host role is recomputed from the latest intent and current default-Home resolution on create/new intent/resume and before commands, so an app-mode reuse can exit at root after Somn loses default status.
+
+### Verification and limitations
+
+- `:app:testDebugUnitTest`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` passed. Focused JVM coverage includes overlapping recreation, all-explicit native retirement, stale unregister, replaced-display routing isolation, deferred native restoration, generic/Thor transition gates, Presentation callback identity, and primary role recomputation.
+- Installed with `adb install -r` on Thor `74e327cc`; HOME remained `com.example.somnlauncher/.MainActivity`. Read-only mode was `dual_screen_display_mode=0`, while public display 4 state was OFF, so logs correctly derived OFF and no display-4 icon launch or secondary restoration was forced. Three resolved HOME starts left one live `MainActivity` record in one display-0 Home task.
+- No panel setting/power, launcher default, permission, Accessibility, privileged API, or connected test was changed/run. Physical focused OFF→ON behavior and overlapping real Activity recreation remain covered by policy tests rather than a panel-power-changing device test.

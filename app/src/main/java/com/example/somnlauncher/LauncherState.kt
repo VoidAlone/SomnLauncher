@@ -68,7 +68,6 @@ enum class LauncherCommand {
 }
 
 class LauncherState {
-    private val secondaryActivityCounts = mutableMapOf<SecondaryActivityRole, Int>()
     var apps by mutableStateOf<List<LauncherApp>>(emptyList())
         private set
     var loading by mutableStateOf(true)
@@ -85,22 +84,20 @@ class LauncherState {
         private set
     var primaryDisplayId by mutableStateOf(0)
         private set
-    var secondaryDisplayId by mutableStateOf<Int?>(null)
-        private set
-    var secondaryDisplayPowerState by mutableStateOf(SecondaryDisplayPowerState.UNAVAILABLE)
+    var secondaryTopology by mutableStateOf(SecondaryTopologySummary())
         private set
     val secondaryPolicy = SecondaryBehaviorPolicy.ACTIVE_IDLE
     var requestedSecondaryBehavior by mutableStateOf(SecondaryBehavior.ACTIVE)
         private set
-    var secondaryActivityPresent by mutableStateOf(false)
-        private set
-    var secondaryActivityRole by mutableStateOf<SecondaryActivityRole?>(null)
-        private set
-    var fallbackPresentationPresent by mutableStateOf(false)
-        private set
+
+    val secondaryDisplayId: Int? get() = secondaryTopology.candidateDisplayId
+    val secondaryDisplayPowerState: SecondaryDisplayPowerState get() = secondaryTopology.candidatePowerState
+    val secondaryActivityPresent: Boolean get() = secondaryTopology.activityPresent
+    val secondaryActivityRole: SecondaryActivityRole? get() = secondaryTopology.preferredActivityRole
+    val fallbackPresentationPresent: Boolean get() = secondaryTopology.presentationPresent
 
     val secondarySurfacePresent: Boolean
-        get() = secondaryActivityPresent || fallbackPresentationPresent
+        get() = secondaryTopology.surfacePresent
 
     val secondaryDisplayUsable: Boolean
         get() = secondaryDisplayId != null && secondaryDisplayPowerState == SecondaryDisplayPowerState.ON
@@ -129,49 +126,14 @@ class LauncherState {
         status = "Application discovery failed"
     }
 
-    fun updateDisplays(
-        secondaryId: Int?,
-        powerState: SecondaryDisplayPowerState =
-            if (secondaryId == null) SecondaryDisplayPowerState.UNAVAILABLE else SecondaryDisplayPowerState.ON
-    ) {
-        secondaryDisplayId = secondaryId
-        secondaryDisplayPowerState = if (secondaryId == null) SecondaryDisplayPowerState.UNAVAILABLE else powerState
+    fun consumeSecondarySummary(summary: SecondaryTopologySummary) {
+        secondaryTopology = summary
         if (!secondaryDisplayUsable && logicalFocus == LauncherSurface.SECONDARY) logicalFocus = LauncherSurface.PRIMARY
+        enforceSecondaryFocusInvariant()
     }
 
     fun updatePrimaryDisplay(displayId: Int) {
         primaryDisplayId = displayId
-    }
-
-    fun updateSecondaryActivity(present: Boolean, role: SecondaryActivityRole? = null) {
-        secondaryActivityCounts.clear()
-        if (present && role != null) secondaryActivityCounts[role] = 1
-        secondaryActivityPresent = present
-        secondaryActivityRole = if (present) role ?: secondaryActivityRole else null
-        enforceSecondaryFocusInvariant()
-    }
-
-    fun registerSecondaryActivity(role: SecondaryActivityRole) {
-        secondaryActivityCounts[role] = (secondaryActivityCounts[role] ?: 0) + 1
-        secondaryActivityPresent = true
-        secondaryActivityRole = preferredSecondaryActivityRole()
-        enforceSecondaryFocusInvariant()
-    }
-
-    fun hasSecondaryActivity(role: SecondaryActivityRole): Boolean =
-        (secondaryActivityCounts[role] ?: 0) > 0
-
-    fun unregisterSecondaryActivity(role: SecondaryActivityRole) {
-        val remaining = (secondaryActivityCounts[role] ?: 0) - 1
-        if (remaining > 0) secondaryActivityCounts[role] = remaining else secondaryActivityCounts.remove(role)
-        secondaryActivityPresent = secondaryActivityCounts.isNotEmpty()
-        secondaryActivityRole = preferredSecondaryActivityRole()
-        enforceSecondaryFocusInvariant()
-    }
-
-    fun updateFallbackPresentationPresent(present: Boolean) {
-        fallbackPresentationPresent = present
-        enforceSecondaryFocusInvariant()
     }
 
     fun updateSecondaryBehavior(behavior: SecondaryBehavior) {
@@ -334,12 +296,6 @@ class LauncherState {
         if ((!secondarySurfacePresent || !secondaryInteractive) && logicalFocus == LauncherSurface.SECONDARY) {
             logicalFocus = LauncherSurface.PRIMARY
         }
-    }
-
-    private fun preferredSecondaryActivityRole(): SecondaryActivityRole? = when {
-        secondaryActivityCounts.containsKey(SecondaryActivityRole.NATIVE_SECONDARY_HOME) -> SecondaryActivityRole.NATIVE_SECONDARY_HOME
-        secondaryActivityCounts.containsKey(SecondaryActivityRole.EXPLICIT_WORKSPACE) -> SecondaryActivityRole.EXPLICIT_WORKSPACE
-        else -> null
     }
 
     private fun Int.coerceInApps(): Int = if (apps.isEmpty()) 0 else coerceIn(apps.indices)

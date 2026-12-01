@@ -23,7 +23,11 @@ import com.example.somnlauncher.ui.theme.SomnLauncherTheme
 private const val MAIN_TAG = "SomnLauncher"
 private const val NATIVE_SECONDARY_HOME_GRACE_MS = 900L
 
-class MainActivity : ComponentActivity(), android.hardware.display.DisplayManager.DisplayListener {
+fun decidePrimaryHostRole(latestIntentIsHome: Boolean, somnIsDefaultHome: Boolean): LauncherHostRole =
+    if (latestIntentIsHome || somnIsDefaultHome) LauncherHostRole.PRIMARY_HOME
+    else LauncherHostRole.PRIMARY_APP_FALLBACK
+
+class MainActivity : ComponentActivity() {
     private val session by lazy { (application as SomnApplication).launcherSession }
     private val state get() = session.state
     private val inputMapper = SemanticInputMapper()
@@ -32,11 +36,11 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
     private var secondaryPresentation: LauncherPresentation? = null
     private var workspaceCheckGeneration = 0
     private var checkWorkspaceOnNextResume = false
-    private var primaryHomeHost = false
+    private var primaryHostRole = LauncherHostRole.PRIMARY_APP_FALLBACK
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        primaryHomeHost = intent.hasCategory(Intent.CATEGORY_HOME) || session.isSomnDefaultHome()
+        refreshPrimaryHostRole("create")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 session.handleBack(
@@ -48,7 +52,8 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
             }
         })
         state.updatePrimaryDisplay(display?.displayId ?: Display.DEFAULT_DISPLAY)
-        refreshDisplays(showIfAvailable = true)
+        session.secondaryDisplayCoordinator.refreshTopology("primary_create")
+        applySecondaryPolicy(showIfAvailable = true)
         session.discoverAppsOnce()
         setContent {
             SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
@@ -70,16 +75,15 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
 
     override fun onStart() {
         super.onStart()
-        displayManager.registerDisplayListener(this, mainHandler)
-        session.onSecondaryPowerTransition = { previous, current ->
-            handleObservedPowerTransition(previous, current)
-        }
+        session.secondaryDisplayCoordinator.addTransitionListener(this, ::handleTopologyTransition)
         session.beforeSecondaryLaunch = { dismissSecondary("Fallback surface removed for secondary launch") }
-        refreshDisplays(showIfAvailable = true)
+        session.secondaryDisplayCoordinator.refreshTopology("primary_start")
+        applySecondaryPolicy(showIfAvailable = hasWindowFocus())
     }
 
     override fun onResume() {
         super.onResume()
+        refreshPrimaryHostRole("resume")
         if (checkWorkspaceOnNextResume) {
             checkWorkspaceOnNextResume = false
             scheduleSecondaryWorkspaceCheck("primary_resume")
@@ -88,15 +92,24 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME) || session.isSomnDefaultHome()) primaryHomeHost = true
         setIntent(intent)
+        refreshPrimaryHostRole("new_intent")
         scheduleSecondaryWorkspaceCheck("primary_new_intent")
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            applySecondaryPolicy(showIfAvailable = state.requestedSecondaryBehavior == SecondaryBehavior.ACTIVE)
+            if (session.isSomnDefaultHome() && !state.secondaryActivityPresent) {
+                scheduleSecondaryWorkspaceCheck("primary_window_focus")
+            }
+        }
     }
 
     override fun onStop() {
         checkWorkspaceOnNextResume = true
-        displayManager.unregisterDisplayListener(this)
-        session.onSecondaryPowerTransition = null
+        session.secondaryDisplayCoordinator.removeTransitionListener(this)
         session.beforeSecondaryLaunch = null
         dismissSecondary("Fallback surface paused")
         super.onStop()
@@ -104,15 +117,9 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
 
     override fun onDestroy() {
         workspaceCheckGeneration++
-        secondaryPresentation?.dismiss()
-        secondaryPresentation = null
-        state.updateFallbackPresentationPresent(false)
+        dismissSecondary("Fallback surface destroyed", updateStatus = false)
         super.onDestroy()
     }
-
-    override fun onDisplayAdded(displayId: Int) = refreshDisplays(showIfAvailable = true)
-    override fun onDisplayChanged(displayId: Int) = refreshDisplays(showIfAvailable = false)
-    override fun onDisplayRemoved(displayId: Int) = refreshDisplays(showIfAvailable = false)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val command = inputMapper.map(event)
@@ -129,41 +136,23 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
         return super.dispatchGenericMotionEvent(event)
     }
 
-    private fun refreshDisplays(showIfAvailable: Boolean) {
-        val hostDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
-        state.updatePrimaryDisplay(hostDisplayId)
-        val previousId = state.secondaryDisplayId
-        val previousPower = state.secondaryDisplayPowerState
-        val candidate = displayManager.displays
-            .filter { it.displayId != hostDisplayId && it.isValid }
-            .sortedWith(compareByDescending<Display> { it.flags and Display.FLAG_PRESENTATION != 0 }.thenBy { it.displayId })
-            .firstOrNull()
-        val powerState = session.secondaryDisplayCoordinator.resolve(candidate)
-        state.updateDisplays(candidate?.displayId, powerState)
-
+    private fun applySecondaryPolicy(showIfAvailable: Boolean) {
+        state.updatePrimaryDisplay(display?.displayId ?: Display.DEFAULT_DISPLAY)
+        val candidateId = state.secondaryDisplayId
+        val candidate = candidateId?.let(displayManager::getDisplay)
+        val powerState = state.secondaryDisplayPowerState
         val somnOwnsPrimaryHome = session.isSomnDefaultHome()
         if (somnOwnsPrimaryHome) {
             // On Thor the OEM pins Launcher3 as display-4 Home. Somn uses an Activity workspace,
             // never a Presentation, while it owns primary Home.
             dismissSecondary("Somn Home uses an activity-based secondary surface")
         } else {
-            if (!state.secondaryDisplayUsable || secondaryPresentation?.display?.isValid != true || secondaryPresentation?.display?.displayId != candidate?.displayId) {
+            if (!state.secondaryDisplayUsable || secondaryPresentation?.display?.isValid != true || secondaryPresentation?.display?.displayId != candidateId) {
                 dismissSecondary("Secondary display changed")
             }
             if (showIfAvailable && candidate != null && state.secondaryDisplayUsable && secondaryPresentation == null) showSecondary(candidate)
         }
-        if (previousId != candidate?.displayId) {
-            Log.i(MAIN_TAG, "event=secondary_display id=${candidate?.displayId ?: "none"} powerState=$powerState")
-        }
-        if (previousPower != powerState) {
-            Log.i(MAIN_TAG, "event=secondary_power_state previous=$previousPower current=$powerState id=${candidate?.displayId ?: "none"}")
-        }
         Log.i(MAIN_TAG, "event=secondary_mode somnPrimaryHome=$somnOwnsPrimaryHome powerState=$powerState requested=${state.requestedSecondaryBehavior} effective=${state.effectiveSecondaryBehavior} activityRole=${state.secondaryActivityRole} fallbackPresent=${secondaryPresentation != null}")
-        if (previousPower != SecondaryDisplayPowerState.ON && powerState == SecondaryDisplayPowerState.ON &&
-            somnOwnsPrimaryHome && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && hasWindowFocus()
-        ) {
-            scheduleSecondaryWorkspaceCheck("secondary_display_on")
-        }
     }
 
     private fun scheduleSecondaryWorkspaceCheck(reason: String) {
@@ -176,7 +165,7 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
                 Log.i(MAIN_TAG, "event=secondary_workspace_check_deferred reason=primary_not_started")
                 return@postDelayed
             }
-            if (reason in setOf("primary_resume", "secondary_display_on", "secondary_oem_enabled") && !hasWindowFocus()) {
+            if (!hasWindowFocus()) {
                 // A display-4 app can resume while Main remains alive on display 0. Do not use a
                 // generic resume as a reason to cover the currently focused external task.
                 Log.i(MAIN_TAG, "event=secondary_workspace_check_deferred reason=primary_resume_without_window_focus")
@@ -206,21 +195,27 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
         }, NATIVE_SECONDARY_HOME_GRACE_MS)
     }
 
-    private fun handleObservedPowerTransition(
-        previous: SecondaryDisplayPowerState,
-        current: SecondaryDisplayPowerState
-    ) {
-        refreshDisplays(showIfAvailable = current == SecondaryDisplayPowerState.ON)
-        if (previous != SecondaryDisplayPowerState.ON && current == SecondaryDisplayPowerState.ON &&
-            session.isSomnDefaultHome() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && hasWindowFocus()
+    private fun handleTopologyTransition(transition: SecondaryTopologyTransition) {
+        val safeRestore = shouldRestoreSecondaryOnPowerTransition(
+            previous = transition.previous.candidatePowerState,
+            current = transition.current.candidatePowerState,
+            requestedBehavior = state.requestedSecondaryBehavior,
+            mainStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+            mainFocused = hasWindowFocus(),
+            surfacePresent = transition.current.surfacePresent
+        )
+        applySecondaryPolicy(showIfAvailable = safeRestore)
+        if (safeRestore && session.isSomnDefaultHome()) {
+            scheduleSecondaryWorkspaceCheck("secondary_${transition.reason}")
+        } else if (transition.previous.candidatePowerState != SecondaryDisplayPowerState.ON &&
+            transition.current.candidatePowerState == SecondaryDisplayPowerState.ON && !safeRestore
         ) {
-            scheduleSecondaryWorkspaceCheck("secondary_oem_enabled")
-        } else if (previous != SecondaryDisplayPowerState.ON && current == SecondaryDisplayPowerState.ON) {
-            Log.i(MAIN_TAG, "event=secondary_workspace_check_deferred reason=oem_enabled_without_safe_primary_focus")
+            Log.i(MAIN_TAG, "event=secondary_restore_deferred reason=unsafe_or_not_requested source=${transition.reason}")
         }
     }
 
     private fun showSecondary(target: Display) {
+        var attempted: LauncherPresentation? = null
         try {
             val presentation = LauncherPresentation(
                 host = this,
@@ -237,35 +232,47 @@ class MainActivity : ComponentActivity(), android.hardware.display.DisplayManage
                 select = { index -> state.activate(LauncherSurface.SECONDARY); state.select(LauncherSurface.SECONDARY, index) },
                 activate = { session.activateSelection(this, LauncherSurface.SECONDARY) },
                 pageChange = { page -> state.activate(LauncherSurface.SECONDARY); state.setPage(LauncherSurface.SECONDARY, page) },
-                dismissed = {
-                    secondaryPresentation = null
-                    state.updateFallbackPresentationPresent(false)
+                dismissed = { dismissed ->
+                    session.secondaryDisplayCoordinator.unregisterPresentationHost(dismissed)
+                    if (shouldClearPresentation(secondaryPresentation, dismissed)) {
+                        secondaryPresentation = null
+                    }
                 }
             )
+            attempted = presentation
             secondaryPresentation = presentation
+            session.secondaryDisplayCoordinator.registerPresentationHost(presentation, target.displayId)
             presentation.show()
-            state.updateFallbackPresentationPresent(true)
             state.updateStatus("Secondary fallback active on display ${target.displayId}")
             Log.i(MAIN_TAG, "event=secondary_fallback_shown displayId=${target.displayId}")
         } catch (error: Exception) {
-            secondaryPresentation = null
-            state.updateFallbackPresentationPresent(false)
+            attempted?.let(session.secondaryDisplayCoordinator::unregisterPresentationHost)
+            if (shouldClearPresentation(secondaryPresentation, attempted)) secondaryPresentation = null
             state.updateStatus("Secondary fallback failed: ${error.javaClass.simpleName}")
             Log.e(MAIN_TAG, "Secondary Presentation failed", error)
         }
     }
 
-    private fun dismissSecondary(message: String) {
+    private fun dismissSecondary(message: String, updateStatus: Boolean = true) {
         val existing = secondaryPresentation ?: return
         secondaryPresentation = null
+        session.secondaryDisplayCoordinator.unregisterPresentationHost(existing)
         existing.dismiss()
-        state.updateFallbackPresentationPresent(false)
-        state.updateStatus(message)
+        if (updateStatus) state.updateStatus(message)
     }
 
-    private fun currentHostRole(): LauncherHostRole =
-        if (primaryHomeHost || session.isSomnDefaultHome()) LauncherHostRole.PRIMARY_HOME
-        else LauncherHostRole.PRIMARY_APP_FALLBACK
+    private fun refreshPrimaryHostRole(reason: String) {
+        val previous = primaryHostRole
+        primaryHostRole = decidePrimaryHostRole(intent.hasCategory(Intent.CATEGORY_HOME), session.isSomnDefaultHome())
+        if (previous != primaryHostRole) {
+            Log.i(MAIN_TAG, "event=primary_host_role reason=$reason previous=$previous current=$primaryHostRole")
+        }
+    }
+
+    private fun currentHostRole(): LauncherHostRole {
+        refreshPrimaryHostRole("command")
+        return primaryHostRole
+    }
 
     private fun handleCommand(command: LauncherCommand) {
         session.handleCommand(this, command, LauncherSurface.PRIMARY, currentHostRole())
@@ -280,13 +287,15 @@ private class LauncherPresentation(
     private val select: (Int) -> Unit,
     private val activate: () -> Unit,
     private val pageChange: (PageId) -> Unit,
-    private val dismissed: () -> Unit
+    private val dismissed: (LauncherPresentation) -> Unit
 ) : Presentation(host, targetDisplay) {
     private val inputMapper = SemanticInputMapper()
     private var composeView: ComposeView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Presentation Back is contained like every secondary root; it is never Dialog-cancelled.
+        setCancelable(false)
         window?.decorView?.apply {
             setViewTreeLifecycleOwner(host)
             setViewTreeViewModelStoreOwner(host)
@@ -318,7 +327,7 @@ private class LauncherPresentation(
         setOnDismissListener {
             composeView?.disposeComposition()
             composeView = null
-            dismissed()
+            dismissed(this@LauncherPresentation)
         }
     }
 

@@ -32,6 +32,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
     private val session by lazy { (application as SomnApplication).launcherSession }
     private val state get() = session.state
     private val inputMapper = SemanticInputMapper()
+    private val hostToken = Any()
     private var registered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,12 +73,27 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (!validateHostIdentity()) return
-        refreshHostPowerState()
+        session.secondaryDisplayCoordinator.refreshTopology("secondary_new_intent")
         logPresence("secondary_activity_new_intent")
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (registered) session.secondaryDisplayCoordinator.updateHostLifecycle(hostToken, SecondaryHostLifecycle.STARTED)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (registered) session.secondaryDisplayCoordinator.updateHostLifecycle(hostToken, SecondaryHostLifecycle.RESUMED)
+    }
+
+    override fun onStop() {
+        if (registered) session.secondaryDisplayCoordinator.updateHostLifecycle(hostToken, SecondaryHostLifecycle.STOPPED)
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        if (registered) session.unregisterSecondaryHost(this, secondaryRole)
+        if (registered) session.secondaryDisplayCoordinator.unregisterHost(hostToken)
         Log.i("SomnLauncher", "event=secondary_activity_destroyed role=$secondaryRole displayId=${display?.displayId ?: -1}")
         super.onDestroy()
     }
@@ -98,12 +114,14 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
     }
 
     private fun validateAndRegisterSecondaryActivity(): Boolean {
+        session.secondaryDisplayCoordinator.refreshTopology("secondary_create")
         if (!validateHostDisplay()) return false
         val displayId = display?.displayId ?: Display.DEFAULT_DISPLAY
-        val powerState = session.secondaryDisplayCoordinator.resolve(display)
-        state.updateDisplays(displayId, powerState)
-        registered = session.registerSecondaryHost(this, secondaryRole)
+        registered = session.secondaryDisplayCoordinator.registerActivityHost(hostToken, this, secondaryRole, displayId)
         if (!registered) {
+            if (secondaryRole == SecondaryActivityRole.NATIVE_SECONDARY_HOME) {
+                session.secondaryDisplayCoordinator.markNativeRestorationPending(displayId)
+            }
             finish()
             return false
         }
@@ -116,14 +134,18 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
         val target = displayId?.let(session.displayManager::getDisplay)
         val valid = target?.isValid == true
         val powerState = session.secondaryDisplayCoordinator.resolve(target)
-        if (isInitialSecondaryHostEligible(displayId, state.primaryDisplayId, valid, powerState)) return true
+        val candidate = displayId != null && session.secondaryDisplayCoordinator.isCandidateDisplay(displayId)
+        if (isInitialSecondaryHostEligible(displayId, state.primaryDisplayId, valid, powerState) && candidate) return true
         Log.w(
             "SomnLauncher",
             "event=secondary_activity_rejected role=$secondaryRole displayId=${displayId ?: "unknown"} " +
-                "primaryDisplayId=${state.primaryDisplayId} displayValid=$valid powerState=$powerState action=${intent.action} categories=${intent.categories}"
+                "primaryDisplayId=${state.primaryDisplayId} displayValid=$valid candidate=$candidate powerState=$powerState action=${intent.action} categories=${intent.categories}"
         )
+        if (secondaryRole == SecondaryActivityRole.NATIVE_SECONDARY_HOME && displayId != null) {
+            session.secondaryDisplayCoordinator.markNativeRestorationPending(displayId)
+        }
         if (registered) {
-            session.unregisterSecondaryHost(this, secondaryRole)
+            session.secondaryDisplayCoordinator.unregisterHost(hostToken)
             registered = false
         }
         finish()
@@ -133,16 +155,12 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
     private fun validateHostIdentity(): Boolean {
         val displayId = display?.displayId
         val valid = displayId?.let(session.displayManager::getDisplay)?.isValid == true
-        if (isEligibleSecondaryHostDisplay(displayId, state.primaryDisplayId, valid)) return true
+        if (isEligibleSecondaryHostDisplay(displayId, state.primaryDisplayId, valid) &&
+            displayId != null && session.secondaryDisplayCoordinator.isCandidateDisplay(displayId)
+        ) return true
         Log.w("SomnLauncher", "event=secondary_activity_rejected role=$secondaryRole displayId=${displayId ?: "unknown"} reason=invalid_identity")
         finish()
         return false
-    }
-
-    private fun refreshHostPowerState() {
-        val displayId = display?.displayId ?: return
-        val target = session.displayManager.getDisplay(displayId)
-        state.updateDisplays(displayId, session.secondaryDisplayCoordinator.resolve(target))
     }
 
     private fun logPresence(event: String) {

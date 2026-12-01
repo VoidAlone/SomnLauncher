@@ -17,7 +17,9 @@ The first vertical slice can:
 - Render an independent finite Home → Applications → Settings page deck on each surface.
 - Offer responsive narrow/wide/short-wide application layouts and touch page tabs.
 
-Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` remains standards-compliant for native `SECONDARY_HOME`. Thor secondary routing is runtime-dependent: unlocked logs now confirm the framework can start Somn natively, while Launcher3 remains configured as the secondary package and has owned the lower Home in other observed states. A separate single-task `SecondaryWorkspaceActivity` therefore remains the fallback. Native ownership takes precedence and retires an existing explicit workspace. All hosts share one Compose/session state. A display-aware `LauncherEntryActivity` routes icon launches without rendering primary UI on the lower panel; `Presentation` remains ordinary non-HOME fallback only.
+Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` remains standards-compliant for native `SECONDARY_HOME`. Thor secondary routing is runtime-dependent: unlocked logs now confirm the framework can start Somn natively, while Launcher3 remains configured as the secondary package and has owned the lower Home in other observed states. A separate single-task `SecondaryWorkspaceActivity` therefore remains the fallback. Native ownership takes precedence and retires every live same-display explicit workspace. All hosts share one Compose/session state. A display-aware `LauncherEntryActivity` routes icon launches without rendering primary UI on the lower panel; `Presentation` remains ordinary non-HOME fallback only.
+
+`SecondaryDisplayCoordinator` is now the process authority for deterministic one-secondary-display discovery, generic/Thor power classification, observers, and identity-based native/explicit/Presentation host records. `LauncherState` consumes its derived summary and no longer owns role counters or mutable host-presence flags. Candidate routing is separate from actual host display identity, leaving a policy boundary for future multi-display work without implementing it now.
 
 ## Product model: pages and physical surfaces
 
@@ -132,6 +134,10 @@ Important requirements:
 - [x] Give primary Home, native secondary Home, explicit workspace, and Diagnostics distinct reusable task identities; reject malformed secondary-Home starts on display 0.
 - [x] Physically confirm Back containment and that Home is framework-routed to Somn rather than consumed by app-local input handling.
 - [x] Derive secondary physical usability through one coordinator: generic devices use public `Display.state`; recognized AYN Thor devices additionally observe read-only `dual_screen_display_mode` because logical display state does not reliably expose physical blanking.
+- [x] Stabilize lifecycle ownership: identity-token host registration survives overlapping recreation, native precedence retires all same-display explicit instances, stale unregister/dismiss callbacks cannot clear replacements, and native loss records deferred restoration.
+- [x] Centralize secondary topology/listener lifetime in the process coordinator and keep runtime display IDs out of persisted/user state.
+- [x] Restore ordinary-app Presentation fallback on safe focused ACTIVE OFF/UNAVAILABLE→ON transitions without covering an external task.
+- [x] Recompute primary Home/app-fallback Back role from the latest intent and current default-Home resolution instead of latching it.
 - [ ] Test launching several real applications on display 0 and display 4.
 - [ ] Record applications that reject, ignore, or behave poorly on a secondary display.
 - [ ] Keep the secondary launcher surface visible when launching onto primary, if Android permits it safely.
@@ -244,7 +250,7 @@ Important requirements:
 - How should portrait Home differ from short-wide handheld Home without feeling like two unrelated launchers?
 - Which module owns system-wide search, and should search appear as a page, overlay, or both?
 
-## Recommended immediate implementation
+## Recommended immediate implementation (historical; superseded)
 
 The next implementation pass should focus on Milestones 2A and the smallest part of 2B:
 
@@ -255,8 +261,8 @@ The next implementation pass should focus on Milestones 2A and the smallest part
 5. Add basic directional page navigation that works on one or two displays.
 6. Validate portrait and landscape before adding deeper modules.
 
-This keeps Somn usable on a single-screen phone from the beginning while allowing dual-screen behavior to remain an extension of the same page model rather than a separate launcher architecture.
+This original recommendation is retained as history and is superseded by the completed launcher ownership, shell, and Pass 1 lifecycle/display stabilization work above. The remaining unchecked Milestone 2A validation items are the current guide.
 
-## Explicit hardware checkpoint
+## Explicit hardware checkpoint (historical; completed)
 
-The next launcher-ownership step requires a user action: select Somn from Android's Home-app chooser, then inspect which component owns the Thor secondary display and how the OEM secondary home behaves. Do not implement `SECONDARY_HOME` or force a default launcher through ADB before that observation is recorded.
+This checkpoint was completed in the observations log. Somn is selected as primary Home; native and explicit secondary paths now coexist under coordinator policy. The text is retained only to document the earlier safety boundary.
