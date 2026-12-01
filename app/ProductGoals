@@ -1,0 +1,108 @@
+# Somn Launcher — Project Brief
+
+## Intent
+
+Build a lightweight, general-purpose Android launcher designed primarily for controller-driven handheld computers, with optional dual-screen support. This is not a gaming frontend, a conventional smartphone launcher, or a replacement for the Android operating system. It should feel like a cohesive personal computing environment that happens to run on Android.
+
+The launcher should be equally comfortable to operate with a controller, keyboard, or touchscreen, but controller navigation is a first-class requirement rather than an accessibility afterthought.
+
+## Design Identity
+
+Imagine Sony released an experimental personal pocket computer in 2002 and designed a purpose-built operating interface for it.
+
+Primary design references:
+
+- **Sony CLIE and VAIO:** Compact, utilitarian personal computing interfaces with a distinct industrial identity.
+- **PSP XMB:** Predictable navigation, visual clarity, and restrained animation.
+- **ARK-4 / arkMenu:** A functional, controller-driven environment combining application launching, file management, and system utilities.
+- **Smart Launcher:** Practical application organization without excessive visual complexity.
+- **Modern TUIs:** Dense, readable information, explicit selection states, contextual commands, and consistent navigation.
+
+The interface should be TUI-inspired, not a literal terminal. Use clean typography, compact panels, tasteful iconography, subtle borders, and deliberate spacing. It should feel charming, responsive, and purposeful rather than sterile or excessively retro.
+
+## Core Functionality
+
+The shell should provide a small collection of integrated modules:
+
+- **Home:** Wallpaper, favorites, shortcuts, and basic system information.
+- **Applications:** Installed application discovery, organization, search, and launching.
+- **Files:** Filesystem navigation, basic file operations, and opening files with associated applications.
+- **ROMs (optional):** Local ROM discovery, emulator associations, metadata, and RomM integration.
+- **Music (optional):** A focused local and self-hosted music library with playback, Jellyfin-compatible service integration, and explicit local downloads.
+- **Steam (optional):** Library browsing and integration with compatible game-launching or streaming applications.
+- **Settings:** Appearance, input bindings, module visibility, and display configuration.
+
+Optional modules should be entirely disableable. The launcher must remain useful without any gaming integrations.
+
+## Integrated Appliance Modules
+
+Somn should treat local libraries and self-hosted services as first-class parts of the personal computing environment. Modules may combine local content with narrowly scoped clients for services such as RomM or Jellyfin, presenting both through one cohesive interface.
+
+These modules should feel like purpose-built appliance panels rather than general-purpose service clients or embedded web dashboards. Implement the small set of operations that fit the launcher well, make them fast and controller-friendly, and resist reproducing every feature exposed by a remote service.
+
+Examples include:
+
+- A ROM library that combines local discovery, emulator associations, RomM metadata, and explicit downloads.
+- A music library that combines local files, self-hosted browsing, playback, caching, and explicit offline downloads.
+- Contextual secondary-display views for artwork, metadata, queues, downloads, or launch controls.
+
+Prefer one integrated application and shared shell over a collection of visibly separate frontend applications. Feature code may be organized into internal packages or Gradle library modules when useful, but modules should share Somn's navigation, design system, semantic input, settings, and display model.
+
+Service integrations must remain optional. Local functionality should continue working without a server wherever practical. Store credentials locally and securely, avoid mandatory vendor accounts, make network and download activity understandable to the user, and introduce background services only for concrete functions such as active media playback or user-requested downloads.
+
+## Input and Display Model
+
+Every operation available through touch must also be accessible through a controller. Never require the user to touch a display to navigate the launcher's own interface.
+
+Separate physical input events from semantic commands. Maintain logical selection, navigation, and panel focus explicitly in application state rather than relying exclusively on Android's native focus traversal.
+
+Support single-screen and dual-screen devices through the same architecture. The secondary display should optionally function as an application tray, contextual information panel, settings interface, or independent module workspace.
+
+Users should be able to toggle the tray and switch logical focus between displays using configurable controller bindings. Within the launcher, switching logical focus should not require transferring Android window focus.
+
+Respect Android's actual input and display restrictions. Do not assume privileged access or promise global controller interception while third-party applications have focus.
+
+## Appearance and Customization
+
+Keep customization intentionally limited:
+
+- Primary and secondary theme colors.
+- Static, animated, or live wallpaper.
+- Light and dark appearance.
+- Optional modules and secondary-display behavior.
+- Configurable input bindings.
+
+Derive interface colors and component styling from a cohesive design system. Preserve the launcher's visual identity across themes.
+
+## Architecture and Development Philosophy
+
+Use native Kotlin, Jetpack Compose, and standard Android APIs. Prefer explicit state, simple data structures, reusable UI primitives, and straightforward control flow.
+
+Keep platform-specific display management, input handling, application discovery, and storage access separate from presentation logic.
+
+Avoid premature abstraction, dependency injection frameworks, unnecessary Gradle modules, excessive interfaces, and speculative plugin architectures. Introduce dependencies and architectural layers only when they solve an existing problem.
+
+This should be a small, understandable application, not an enterprise software platform.
+
+## Design Pitfalls
+
+Avoid:
+
+- Giant game artwork, entertainment-first layouts, and generic gaming aesthetics.
+- Excessive cards, rounded containers, whitespace, and smartphone-centric Material styling.
+- Gratuitous animations or simulated terminal effects.
+- Deeply nested menus and inconsistent controller bindings.
+- Touch-only controls or implicit focus changes.
+- Feature bloat, mandatory accounts, telemetry, and unnecessary background services.
+- Generic web-dashboard interfaces, sprawling service clients, and integrations that merely expose every remote API operation.
+- Overengineering functionality that could be implemented directly.
+
+Prioritize responsiveness, consistency, readability, and utility.
+
+## Initial Milestone
+
+Before implementing the full product, establish a working native launcher that discovers installed applications, supports controller navigation, renders an independent secondary-display interface, switches logical focus without touch, and launches applications on supported displays.
+
+Validate these behaviors on physical hardware, particularly the AYN Thor, before expanding functionality. Treat OEM-specific display and input behavior as an unresolved technical constraint.
+
+Build incrementally. Keep the application compilable and usable at each milestone. Prefer working software over speculative infrastructure.

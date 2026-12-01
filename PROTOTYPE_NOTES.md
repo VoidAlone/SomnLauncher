@@ -1,0 +1,205 @@
+# Prototype notes
+
+## Display and input diagnostics probe
+
+- Replaced the starter screen with a compact Compose diagnostics UI in the existing `:app` module.
+- Enumerates displays, observes add/remove/change callbacks, records local key/controller/motion input, tracks explicit logical primary/secondary focus, and emits structured `SomnDiagnostics` Logcat messages.
+- A selected secondary display can show an unmistakable `Presentation` or receive an in-app `DisplayTestActivity` launch through `ActivityOptions.setLaunchDisplayId()`.
+- Controller/keyboard shortcuts: shoulder buttons or brackets select a secondary display; Y/F changes logical focus; X/P toggles the presentation; Start/T runs the launch test. Standard D-pad/keyboard focus also reaches every action.
+
+### Assumptions and limitations
+
+- The probe is now preserved as `DiagnosticsActivity`; `MainActivity` is the launcher POC.
+- Input capture is local to this app's activity/presentation; Android does not permit it to intercept input while unrelated apps own focus.
+- Launch permission/routing and physical input display association are OEM-dependent. The UI and Logcat report the requested and actual display IDs for validation.
+
+### Verification (2026-11-30)
+
+- `./gradlew :app:assembleDebug` completed successfully.
+- The debug APK installed successfully on AYN Thor `74e327cc`; `am start` returned `Status: ok` and Logcat showed displays 0 and 4 discovered with display 4 selected.
+- Read-only `dumpsys display` confirmed built-in displays 0 and 4 and the presentation flag on display 4. Both panels were off during the check, so Presentation rendering, physical controller routing, and the targeted activity's actual placement still require an awake-device visual test.
+
+## First launcher vertical slice
+
+- `MainActivity` now discovers current-user launchable activities with `LauncherApps`, excludes Somn, and shows explicit loading, empty, error, selection, and launch status in a compact TUI-style browser. The manifest declares `QUERY_ALL_PACKAGES`, which is an intended permission for launcher apps but carries app-store policy requirements.
+- Primary and secondary selections are independent. Logical `PRIMARY`/`SECONDARY` focus is explicit shared state, so controller commands update the active surface without Android focus transfer.
+- A small semantic input mapper handles D-pad/WASD navigation, A/center/enter confirmation, B/back, Y/F logical-focus toggle, X/P secondary toggle, and Start/T diagnostics. Joystick hat motion is passed to Android so its fallback handler can synthesize D-pad key events; consuming hat motion was found to disable the physical D-pad while leaving the analog stick functional. The mapper suppresses the Thor's paired A+center and B+back events within 180 ms.
+- The secondary surface is a lifecycle-owned Compose `Presentation` reading the same launcher state. It supports touch selection/actions and is dismissed while another activity owns the launcher task so it cannot cover an app launched on display 4.
+- App launches use `LauncherApps.startMainActivity` with `ActivityOptions.launchDisplayId`. The secondary Presentation is removed before a secondary launch. Somn is still only a normal `LAUNCHER` activity and is not registered for `HOME`.
+- `DisplayTestActivity` now has a separate task affinity and is started with `NEW_TASK | CLEAR_TOP`, matching external-app task isolation more closely.
+
+### Controls
+
+- D-pad or W/S: previous/next application
+- Left/right, A/D, or shoulders: page by eight
+- A, D-pad center, Enter, or Space: launch selection
+- B, Back, or Escape: return logical focus to primary (at launcher root it is consumed)
+- Y or F: switch logical focus
+- X or P: show/hide the secondary surface
+- Start or T: open diagnostics
+
+### Verification (2026-11-30)
+
+- `./gradlew :app:assembleDebug` completed successfully after the final changes.
+- `adb install -r` succeeded on Thor `74e327cc`; explicit launch on display 0 returned `Status: ok`.
+- Initial discovery returned only four apps because Android package visibility filtered the result. After adding `QUERY_ALL_PACKAGES`, Logcat reported 58 current-user launchable activities. Display 4 was selected and the Compose secondary Presentation rendered at 1240x1080.
+- ADB key input switched logical focus to `SECONDARY` and moved only the secondary selection from Files to Music; the display-4 screenshot showed `SECONDARY • ACTIVE` and Music selected.
+- Touching the display-4 Diagnostics action opened `DiagnosticsActivity`, confirming a practical secondary touch path.
+- The isolated launch test logged `requestedDisplayId=4 actualDisplayId=4`. `dumpsys activity` showed `DisplayTestActivity` alone in task affinity `com.example.somnlauncher.displaytest` on display 4 while the original Somn task remained on display 0; a screenshot confirmed the test activity was visible after the Presentation was dismissed.
+
+### Remaining limitations
+
+- No arbitrary third-party app was launched during automated validation. User-driven primary/secondary launches and behavior of apps that reject secondary displays still need manual testing.
+- Physical controller duplicate/repeat behavior is normalized in code but was not re-exercised with the actual controller after this implementation; ADB keys validated semantic focus and selection only.
+- App icons, search, favorites, persistence, profile switching, and HOME registration are intentionally deferred. Discovery currently uses only `Process.myUserHandle()`.
+- Display selection is intentionally simple: prefer a valid non-host display advertising `FLAG_PRESENTATION`, then the lowest display ID. Production display identity/persistence remains unresolved.
+
+## Shell foundation pass
+
+- Added a finite, clamped `HOME → APPLICATIONS → SETTINGS` deck modeled independently from physical surfaces. Primary starts on Home, secondary starts on Applications, and each surface retains its own page-local Home, Applications, and Settings selection. Both surfaces can still choose the same page.
+- Secondary visibility and logical focus are now separate: showing a Presentation preserves logical focus, while hiding, dismissal, display loss, or activity stop returns focus to primary. Secondary cannot be logically focused while hidden.
+- Home shows time, surface/display/app status, and real shortcuts. Settings reports logical focus, secondary visibility/display, and each surface's current page; its actions open Applications, toggle the secondary surface, or open Diagnostics. Persistence is explicitly not implied.
+- Applications now uses constraint-based narrow and wide layouts, compact rows on short screens, a weighted detail pane instead of a fixed 270dp pane, and an explicit touch Open action in narrow layouts.
+- `MainActivity` is an Android `HOME` + `DEFAULT` candidate in a second intent filter and retains its normal `LAUNCHER` filter. No ADB command selected Somn as default. On this Thor, installing a newly eligible Home candidate changed Home resolution from Argosy to Android's resolver chooser; it did not select or launch Somn automatically.
+- Horizontal swipe was deliberately deferred. Touch page tabs are clear and reliable; a future swipe implementation must direction-lock before consumption so it does not steal vertical application scrolling or clicks.
+
+### Controls
+
+- L1/R1 or `[`/`]`: previous/next logical page, clamped at Home/Settings
+- D-pad up/down or W/S: move the current page's local selection
+- D-pad left/right or A/D: page the Applications list by eight (unchanged)
+- Controller A, D-pad center, Enter, or Space: activate the current selection
+- B/Back/Escape: return logical focus to primary when secondary is active
+- Y/F: toggle logical focus, only when the secondary surface is visible
+- X/P: show/hide the secondary surface
+- Start/T: open Diagnostics
+- Touch: page tabs, list/shortcut selection, Open, and Settings actions
+
+### Verification (2026-11-30)
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed. Four focused state tests cover deck clamping/independence, page-local selection, show-without-focus, and focus reset on secondary hide/loss.
+- Final debug APK installed successfully on Thor `74e327cc`; explicit `am start --display 0` returned `Status: ok` without changing the default through ADB.
+- Logcat reported secondary Presentation shown on display 4 and 58 apps discovered. `dumpsys activity` retained `MainActivity` in its display-0 task; no third-party app was launched.
+- The device was behind its secure keyguard during final automated validation, so injected controller/page commands and final screenshots could not be honestly validated against the launcher windows. Page/focus transitions were validated in unit tests, but an unlocked-device visual/controller pass remains required.
+
+### Next checkpoint and limitations
+
+- User selects Somn in Android's Home chooser; then inspect and record Thor secondary-home ownership before considering `SECONDARY_HOME`.
+- Page/surface state and settings are session-only; Activity/process recreation persistence remains pending.
+- Physical-controller hat handling is unchanged: both activity and Presentation pass generic motion to `super` so Android can synthesize D-pad key events.
+
+## Native secondary Home pass
+
+- Added exported, recents-excluded `SecondaryHomeActivity` with `MAIN`/`DEFAULT`/`SECONDARY_HOME`. It renders Compose directly instead of using an overlay when Somn is the selected Home.
+- Added application-scoped `LauncherSession`: both Home activities share one `LauncherState`, app list/scan, page state, launch implementation, and status. Primary and secondary page/selection state remain independent.
+- `MainActivity` checks current HOME resolution. It suppresses its Presentation when Somn owns Home and retains the Presentation only for ordinary non-HOME app mode.
+- Added an explicit `SecondaryBehaviorPolicy.ACTIVE_IDLE` and `SecondaryBehavior`. IDLE keeps the Home surface present with a minimal clock/date/status view; it is not described as hidden or powered off. IDLE forces primary logical focus, blocks Y from focusing secondary, toggles with X/P, and reactivates by touch.
+- Display-targeted app launches remain `LauncherApps.startMainActivity` + `ActivityOptions.launchDisplayId` with no unconditional `MULTIPLE_TASK`. Shared logic removes a fallback Presentation before secondary launch; native secondary Home needs no overlay removal.
+- `KEYCODE_BUTTON_SELECT` now maps to semantic `CONTEXT_COMMANDS`, never confirm. A real context panel remains deferred.
+
+### Current controls
+
+- L1/R1 or `[`/`]`: previous/next page; D-pad/WASD: selection/navigation; A/center/Enter/Space: confirm.
+- Y/F: switch logical focus only while secondary is ACTIVE and present.
+- X/P: toggle secondary ACTIVE/IDLE from either Somn Home surface; touch anywhere on the idle surface to reactivate.
+- Thor square / `KEYCODE_BUTTON_SELECT`: Context/Commands semantic action (UI pending, not confirm).
+- Start/T: Diagnostics. Joystick hat motion continues to `super` for Android's synthesized D-pad keys.
+
+### Verification (2026-11-30)
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed. Tests cover independent pages/page-local selection and ACTIVE/IDLE/presence focus invariants.
+- The initial `adb install -r` succeeded on Thor `74e327cc`; HOME initially remained Somn and `SECONDARY_HOME` package query included Somn.
+- Resolved Home start put `MainActivity` on display 0. Somn logged `nativeHomeExpected=true fallbackPresent=false`.
+- An explicit component start (which did not select/change defaults) put `SecondaryHomeActivity` on display 4 in the same process. The secure keyguard kept activities stopped/obscured and prevented honest visual, input, automatic-secondary-home, and in-app `DisplayTestActivity` validation.
+- `ANDROID_SERIAL=74e327cc ./gradlew :app:connectedDebugAndroidTest` passed both device tests. The isolated launch test logged `requestedDisplayId=4 actualDisplayId=4`; no arbitrary third-party app was launched.
+- The connected-test reinstall/force-stop left HOME resolving to Android's chooser afterward. No ADB command selected or changed Home. Somn must be reselected by the user before the remaining native ownership tests.
+
+### Known limitations
+
+- Session state is process-only. Process death resets app data, pages, and ACTIVE/IDLE to defaults.
+- Automatic system creation of Somn as display 4's true home task and safe test-task placement above it still need an unlocked-device manual pass; the explicit ADB secondary start was a standard task and is not evidence of automatic HOME-task classification.
+- Context/Commands has semantic input and honest pending status only; no context UI exists yet.
+
+## Thor explicit secondary workspace fallback
+
+- Device evidence confirms Thor hard-selects Launcher3 for display-4 `SECONDARY_HOME` even while Somn is the selected, fully eligible primary HOME. Somn keeps its standards-compliant manifest filter but no longer waits indefinitely for an activity the OEM will not launch.
+- When Somn owns primary Home, `MainActivity` never creates a Presentation. It gives Android 900 ms to create native `SecondaryHomeActivity`; if the secondary display exists and no Somn secondary activity is present, it starts `SecondaryHomeActivity` as `NEW_TASK` on that display with `ActivityOptions.launchDisplayId`.
+- The activity records whether it was launched as `NATIVE_SECONDARY_HOME` or `EXPLICIT_WORKSPACE`. UI status uses those terms rather than claiming OEM Home ownership.
+- Presence spans `onCreate` through `onDestroy`; stop/resume beneath an external display-4 task does not clear it. One check is scheduled per primary create, Home intent, or resume-after-stop; a resume check also requires primary window focus. Destruction alone does not relaunch the workspace, preventing a loop over an external app; restoration waits for the next primary Home/start event.
+- ACTIVE/IDLE, shared page/app state, focus invariants, and display-targeted app launching are unchanged. External activities form separate tasks above the explicit workspace without a Presentation overlay.
+
+### Verification
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` passed. Seven state tests cover focus, ACTIVE/IDLE, independent pages, and explicit workspace role/presence state.
+- Final `adb install -r` succeeded and retained Somn as default HOME. No uninstall, connected test, or default-selection command was used afterward.
+- A direct one-test instrumentation run launched explicit `SecondaryHomeActivity`, then safe isolated `DisplayTestActivity`; both were asserted on display 4 and the probe logged `requestedDisplayId=4 actualDisplayId=4`. HOME resolution still pointed to Somn afterward.
+- Stack inspection showed Main as display-0 `type=home` task 1077 and explicit workspace as display-4 `type=standard` task 1078 with its dedicated affinity. OEM Launcher3 remained the display-4 home task below it.
+
+### Limitations
+
+- Secure keyguard kept Main below STARTED during automated Home startup, so the automatic 900 ms fallback correctly deferred and still needs one unlocked physical Home-event confirmation.
+- Home on display 4 remains OEM-controlled. Back from an app should return to Somn's standard workspace task, but the Thor Home button may reveal or recreate Launcher3 instead.
+- Process death still resets session-only state. The next primary Home/start event recreates the workspace; Somn does not run a background watchdog.
+
+## Display-aware entry and Back containment pass
+
+- Moved the ordinary launcher icon filter from `MainActivity` to transparent/no-history `LauncherEntryActivity`. Runtime default-display launches bring `MainActivity` forward; valid non-default-display launches bring/create `SecondaryWorkspaceActivity` on that same display through `ActivityOptions`. Invalid or unavailable display data falls back to primary with structured logging. Display IDs are never hard-coded.
+- Split the former dual-role secondary Activity. `SecondaryHomeActivity` now has standards-compatible `singleTop` and a dedicated affinity for native `SECONDARY_HOME`; dedicated-affinity `SecondaryWorkspaceActivity` is `singleTask` for the Thor's explicit ordinary workspace. A shared `SecondarySurfaceActivity` owns their identical Compose, input, and process-session behavior, so secondary page/selection state survives repeated icon taps while the process lives.
+- Added one `LauncherState.handleBack` policy used by semantic controller/keyboard Back and both Activities' `OnBackPressedDispatcher` callbacks (including AndroidX predictive Back). Applications/Settings unwind to Home on the receiving surface only. Launcher roots never finish or reveal Launcher3. The explicitly modeled exception is primary ordinary-app fallback mode, which may finish from Home when Somn is not acting as Home.
+- Existing X ACTIVE/IDLE, Y logical focus, app launch placement, Presentation fallback, native/explicit roles, D-pad hat pass-through, and Context/Commands semantics are unchanged. The Thor B/BACK pair still passes through the existing semantic-key deduplicator.
+
+### Verification and limitations
+
+- JVM tests cover Back-to-Home, root containment, surface independence/no focus transfer, and pure entry routing for default, valid secondary, invalid, and unavailable display cases.
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` and `:app:assembleDebugAndroidTest` passed. `adb install -r` succeeded on Thor `74e327cc`; default HOME remained `com.example.somnlauncher/.MainActivity` before/after install and validation.
+- Simulating a display-4 icon tap routed to one `SecondaryWorkspaceActivity` task (task 1089) on display 4. A repeat produced `secondary_activity_new_intent` in the same task. After safely starting the resolved Home intent, `MainActivity` was the display-0 Home task (task 1090), with no Main/PRIMARY Activity record on display 4. OEM Launcher3 remained beneath the explicit workspace as expected.
+- `connectedDebugAndroidTest` was not run. The Android test APK was compile-checked only, avoiding the connected-test reinstall/force-stop path known to disturb Home resolution. The sleeping/keyguard state made an injected Back check unsafe, so unlocked physical/system/predictive Back validation remains manual.
+- Physical Home interception is not part of this pass. No AccessibilityService, global Home interception, continuous relaunch watchdog, default change, uninstall, or destructive device action was added. Process death still resets page/selection state; optional global/physical Home handling remains future work.
+
+## Home and utility task-identity correction
+
+- Unlocked testing proved physical Home is not swallowed by Somn. Android issues framework Home launches for `MainActivity` and can issue native `SECONDARY_HOME` launches for Somn while the lower workspace remains visible. Current overlay lookup is `config_useSystemProvidedLauncherForSecondary=false` with `config_secondaryHomePackage=com.android.launcher3`; the earlier captured boolean was `true`. No cause is assumed for the discrepancy.
+- Made primary `MainActivity` a `singleTask`, clear-on-launch, state-not-needed Home root. This prevents repeated physical/resolved Home starts from stacking primary instances.
+- Restored native `SecondaryHomeActivity` affinity `com.example.somnlauncher.secondaryhome` and selected standards-compatible `singleTop`, allowing separate eligible-display Home instances without joining the primary task. Secondary hosts reject and finish any invalid/default-display start before mutating secondary display/presence state.
+- Native ownership wins over explicit fallback. A newly registered valid native Home retires the explicit Activity once, and explicit launches are skipped while native presence remains. There is no polling, watchdog, or global input service.
+- Isolated `DiagnosticsActivity` with affinity `com.example.somnlauncher.diagnostics`, `singleTask`, and recents exclusion. Start/T now launches it on display 0 with `NEW_TASK | CLEAR_TOP | SINGLE_TOP`, so it cannot reparent or finish the primary/native/explicit caller task; Back follows Android's underlying task naturally.
+
+### Verification
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` passed. Tests now include secondary-host display validation, native-role precedence, and Diagnostics launch flags while preserving prior routing/Back coverage.
+- Target and test APKs installed with `adb install -r` only. Default HOME remained `com.example.somnlauncher/.MainActivity`; no default selection, uninstall, key injection, arbitrary app launch, or task clear was used.
+- Three repeated resolved-HOME starts produced one `MainActivity` record in display-0 Home task 1101. A malformed display-0 native-secondary simulation was rejected and left no `SecondaryHomeActivity` there. Final explicit workspace remained isolated in display-4 task 1104.
+- The focused Diagnostics instrumentation test passed and logged `workspaceDisplayId=4 workspaceTaskId=1099 diagnosticsDisplayId=0 diagnosticsTaskId=1100`, confirming separate live tasks. The previously contaminated task 1092 disappeared through package replacement/natural task recreation rather than manual clearing.
+
+## Semantic versus Android Back
+
+- Controller B, dispatch-key `KEYCODE_BACK`, and Escape are semantic commands and follow `LauncherState.logicalFocus`, even when Thor physically delivers them to the other Somn Activity. Android dispatcher/predictive Back remains tied to the Activity's actual surface.
+- Root exit is receiver-safe: primary ordinary-app fallback can finish only when Back targets that same primary host. Remote semantic Back at another surface's root is consumed and cannot finish the receiver. Thor's paired B/BACK deduplication is unchanged.
+- Back handling now emits structured `event=back_handled` diagnostics with origin, receiver, target, host role, outcome, and finish decision. JVM tests cover both cross-surface semantic directions, opposite-focus system Back, and remote fallback-root safety.
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed, and `adb install -r` succeeded on Thor `74e327cc`. HOME remained `com.example.somnlauncher/.MainActivity`; no connected tests, task commands, default changes, or input injection were used.
+
+## Observed secondary display power state
+
+- Added `SecondaryDisplayPowerState` (`UNAVAILABLE`, `OFF`, `ON`). Public `Display.state` remains the generic classifier, accepting only `STATE_ON` as interactive. The initial assumption that this alone represented Thor physical blanking was incorrect: Thor may retain an enabled logical display while the panel is dark.
+- `requestedSecondaryBehavior` is the sole mutable ACTIVE/IDLE preference. `effectiveSecondaryBehavior`, `secondaryDisplayUsable`, `secondaryInteractive`, and `secondaryLaunchEligible` are derived. OFF therefore produces effective IDLE without overwriting requested ACTIVE or page/selection state.
+- Main retains a valid OFF display identity, updates state from display-listener callbacks, suppresses dark-panel Presentation/workspace starts, and performs at most one existing-policy restoration check on an OFF→ON transition while Main is started/focused. Existing hosts are not destroyed solely because their display turns OFF.
+- Y/focus and secondary launches reject OFF truthfully. X while OFF reports “Secondary display is off” and leaves the requested mode unchanged. UI distinguishes display ON/OFF/UNAVAILABLE and requested versus effective mode without claiming Somn controlled panel power.
+
+### Verification and manual checkpoint
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` passed; the final focused unit rerun also passed after adding ON_SUSPEND coverage. Tests cover classification, ACTIVE→effective-IDLE while OFF, forced primary focus, ON restoration without focus theft, requested-IDLE persistence, and launch/focus ineligibility while OFF.
+- The earlier `dumpsys display` OFF observation was incidental rather than a sufficient Thor signal; the read-only OEM compatibility source below now supplies physical lower-panel intent.
+- Manual test: (1) with both panels on, set requested ACTIVE, focus secondary, and note its page/selection; (2) use the Thor's physical control to turn the lower panel off; (3) confirm primary shows display OFF, effective IDLE, primary focus, Y blocked, and X does not change requested ACTIVE; (4) turn the panel on and confirm effective ACTIVE/page/selection return while logical focus stays primary; (5) repeat with requested IDLE and confirm it remains IDLE. Also verify an app left above the secondary host is not covered merely by the ON transition.
+- Somn only observes Android's public display state plus the documented read-only Thor compatibility setting below. It does not switch panel power, write settings, use Accessibility, or call privileged APIs.
+
+## AYN Thor OEM physical-display adapter
+
+- Added `SecondaryDisplayCoordinator`, owned once by process-scoped `LauncherSession`. Generic devices continue using public `Display.state`. On exact injected/runtime identity `AYN / AYN Thor / kalama`, the coordinator also reads `Settings.System.dual_screen_display_mode`: mode 1 overrides secondary to OFF; modes 0 and 2 keep the secondary enabled subject to generic state; unknown/malformed values log and fall back to public state.
+- The coordinator registers one read-only `ContentObserver` for the setting when the lazy session is created and keeps it for process lifetime. No Activity registers a duplicate observer, no setting is written, and no `WRITE_SETTINGS`, Accessibility, privileged API, polling, or watchdog was added.
+- Observer updates immediately enforce existing requested/effective invariants. Main receives one OFF→ON callback and only schedules restoration when started, focused, default Home, and still missing a host; otherwise normal Home/start remains the restoration point.
+
+### Verification
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` passed. Pure tests cover exact identity recognition, generic mode isolation, Thor modes 0/1/2, unknown fallback, public-OFF precedence, and focus/request invariants across OEM mode transitions.
+- `adb install -r` succeeded and default HOME remained `com.example.somnlauncher/.MainActivity`. Live read-only values were `dual_screen_display_mode=1`, manufacturer `AYN`, model `AYN Thor`, device `kalama`.
+- Logs reported `recognizedAynThor=true observerRegistered=true`, then `raw=1 parsed=1 ... derivedState=OFF`, with requested ACTIVE/effective IDLE. Normal primary restoration created only display-0 Home task 1119; no secondary Somn task appeared. No connected test, setting write, power toggle, or secondary wake was performed.

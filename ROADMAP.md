@@ -1,0 +1,262 @@
+# Somn Launcher Roadmap
+
+This document tracks near-term implementation work and developing product ideas. `app/ProductGoals` remains the high-level project brief; this file is the working roadmap.
+
+## Current state
+
+The first vertical slice can:
+
+- Discover current-user launchable applications.
+- Navigate with touch, keyboard, analog stick, and D-pad.
+- Maintain independent primary and secondary selections.
+- Switch logical focus without transferring Android window focus.
+- Render a shared Compose interface on the Thor's secondary display.
+- Launch activities onto a requested display.
+- Isolate secondary launch tests from the launcher's task.
+- Expose the original display/input diagnostics screen.
+- Render an independent finite Home → Applications → Settings page deck on each surface.
+- Offer responsive narrow/wide/short-wide application layouts and touch page tabs.
+
+Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` remains standards-compliant for native `SECONDARY_HOME`. Thor secondary routing is runtime-dependent: unlocked logs now confirm the framework can start Somn natively, while Launcher3 remains configured as the secondary package and has owned the lower Home in other observed states. A separate single-task `SecondaryWorkspaceActivity` therefore remains the fallback. Native ownership takes precedence and retires an existing explicit workspace. All hosts share one Compose/session state. A display-aware `LauncherEntryActivity` routes icon launches without rendering primary UI on the lower panel; `Presentation` remains ordinary non-HOME fallback only.
+
+## Product model: pages and physical surfaces
+
+Somn should support ordinary single-screen phones, controller handhelds, and dual-screen devices through the same conceptual model.
+
+### Logical pages
+
+A **page** is a launcher workspace or module view, not an Android `Activity` and not a physical display. Candidate pages include:
+
+- Home
+- Applications
+- Search
+- Feed or system information
+- Widgets
+- Files
+- Settings
+- Optional ROM and Steam pages
+
+On a single-screen device, directional gestures or semantic navigation commands move between pages. This can resemble Smart Launcher's directional screens without copying its exact layout. Touch swipes, controller commands, and keyboard commands should invoke the same semantic page-navigation operations.
+
+The page arrangement does not have to be a simple linear carousel. It may eventually be represented as a small directional graph—for example, Apps below Home, Search to the left, and Widgets to the right. The initial implementation should remain simpler until the desired navigation map is clear.
+
+### Physical surfaces
+
+A **surface** is a place where Somn can render a page:
+
+- Primary display
+- Secondary display, when available
+- Potentially another external display in the future
+
+Page state should be independent from display IDs. Android display IDs are runtime details and may change.
+
+On a single-screen device, only the primary surface exists. On a dual-screen device, the secondary surface may be configured as:
+
+- **Companion page:** Pin Apps, Search, system information, or another page beside the primary workspace.
+- **Redundant Home:** Render the Home page on both displays.
+- **Mirrored state:** Show the same page and synchronized selection on both displays.
+- **Independent workspace:** Give each display its own current page, navigation history, and selection.
+- **Context panel:** Show details or commands related to the primary selection.
+- **Hidden:** Leave the secondary surface unused or reveal the OEM/default secondary home.
+
+“Redundant Home” and “mirrored state” are potentially different. Redundant Home might allow each display to select different Home items, while mirroring implies synchronized state. This should become an explicit setting rather than an accidental implementation detail.
+
+### Logical focus
+
+Only one Somn surface receives controller commands at a time, represented by explicit logical focus. Switching logical focus does not require Android to move window focus while Somn owns both surfaces.
+
+Touching a surface should normally activate that surface logically. Hiding or losing a secondary surface must return logical focus to primary so input cannot target an invisible page.
+
+When a third-party application owns Android focus, Somn cannot assume it will continue receiving controller input.
+
+## Product direction: integrated local and self-hosted libraries
+
+Somn is intended to feel like a cohesive appliance console, not a launcher that opens a collection of unrelated frontend apps. Local content and self-hosted services should be first-class data sources behind small, purpose-built Somn pages.
+
+Examples:
+
+- **ROMs:** Present local games, emulator associations, RomM metadata, collections, and explicit downloads through one compact library.
+- **Music:** Present local music and a Jellyfin-compatible remote library through one player, with playback queues, caching, and explicit offline downloads.
+- **Secondary views:** Use the second surface for artwork, metadata, queue state, download progress, or contextual commands without requiring a separate application.
+
+Each integration should deliberately expose fewer features than the upstream service. The goal is the small, polished workflow appropriate to a controller-driven pocket computer—not a generic administration client.
+
+Implementation guidance:
+
+- Keep features integrated into the Somn shell and design language.
+- Start features as ordinary packages and extract Gradle library modules only when dependencies or code boundaries justify it.
+- Separate reusable domain/data code from Somn-specific presentation so a standalone wrapper could be built later if genuinely useful.
+- Treat local and remote content as peers where practical.
+- Keep server connectivity optional and preserve useful offline behavior.
+- Request dangerous permissions only when their feature is used.
+- Store service credentials securely and never require a Somn cloud account.
+- Make downloads explicit, observable, cancellable, and manageable.
+- Use foreground/background services only for real ongoing work such as playback or requested transfers.
+
+## Orientation and responsive layout
+
+Somn must support portrait and landscape orientation. This applies independently to every physical display: two displays may have different dimensions, aspect ratios, or current rotations.
+
+Layouts should respond to available width and height rather than branching only on `portrait` versus `landscape`.
+
+Initial layout classes can be simple:
+
+- **Narrow:** Single primary column; details become an overlay or separate pane.
+- **Wide:** Application list plus detail/command pane.
+- **Short-wide:** Compact handheld landscape layout with reduced vertical chrome.
+
+Important requirements:
+
+- Preserve current page, selection, and logical focus across rotation and Activity recreation.
+- Query display-specific metrics for secondary surfaces rather than reusing primary metrics.
+- Keep controls reachable by touch and controller in every layout.
+- Avoid hard-coded Thor dimensions even though the Thor is the primary validation device.
+- Test runtime rotation, startup in each orientation, and rotation while the secondary surface is visible.
+- Prefer responsive Compose primitives and explicit layout state over maintaining unrelated portrait and landscape screens.
+
+## Next TODOs
+
+### Milestone 2A — Launcher ownership and behavior
+
+- [x] Register Somn as an Android `HOME` candidate without selecting Somn as the default.
+- [ ] Test cold start, Home-button behavior, Back behavior, and returning from applications.
+- [x] Investigate Android `SECONDARY_HOME` and AYN-specific secondary-home behavior: without a Somn candidate, Android uses Launcher3's secondary home beneath Somn's Presentation.
+- [x] Determine what owns display 4 when Somn is the selected default launcher: Thor explicitly pins Launcher3's secondary home despite Somn's valid candidate; Somn therefore uses a standard activity workspace above it.
+- [x] Implement a real Somn `SECONDARY_HOME` activity with shared launcher session state.
+- [x] Retire the Presentation path whenever Somn owns primary Home; use native secondary Home where supported and an explicit activity workspace on Thor, preserving Presentation only for ordinary app mode.
+- [x] Make hiding or losing the secondary surface force logical focus to primary.
+- [x] Define initial show/hide/focus behavior: show preserves focus; hide/dismiss/loss returns focus to primary; Y/F changes logical focus only while the secondary is visible.
+- [x] Route ordinary launcher-icon starts by runtime launch display, with a transparent entry activity and no launcher-default changes.
+- [x] Centralize Back policy: nested surfaces return Home; primary Home and both secondary roots consume Back; ordinary non-default app mode may exit at its Home root.
+- [x] Distinguish semantic controller/keyboard Back from Android host Back: semantic Back follows Somn logical focus, while dispatcher/predictive Back follows the physical host surface.
+- [x] Give primary Home, native secondary Home, explicit workspace, and Diagnostics distinct reusable task identities; reject malformed secondary-Home starts on display 0.
+- [x] Physically confirm Back containment and that Home is framework-routed to Somn rather than consumed by app-local input handling.
+- [x] Derive secondary physical usability through one coordinator: generic devices use public `Display.state`; recognized AYN Thor devices additionally observe read-only `dual_screen_display_mode` because logical display state does not reliably expose physical blanking.
+- [ ] Test launching several real applications on display 0 and display 4.
+- [ ] Record applications that reject, ignore, or behave poorly on a secondary display.
+- [ ] Keep the secondary launcher surface visible when launching onto primary, if Android permits it safely.
+- [ ] Dismiss or replace the secondary launcher surface when launching an application onto secondary.
+- [ ] Test screen sleep/wake, lower-screen enable/disable, and process recreation.
+- [ ] Manually verify lower-panel OFF→ON restoration preserves secondary page/selection and requested mode without stealing logical focus. Somn observes power state only; it does not control panel power.
+- [x] Determine whether Launcher3 can be replaced as Thor secondary Home through normal APIs: no; framework resources force `com.android.launcher3`. Mjolnir routes ordinary display activities above it rather than removing it.
+- [ ] Decide whether Somn should offer an optional AccessibilityService for global chords or coexist with Thor Back Button Hero/Mjolnir. Keep it explicitly opt-in.
+- [ ] Treat physical Home interception as optional future work; the containment pass intentionally adds no AccessibilityService, global Home interception, watchdog, or default-changing behavior.
+- [ ] If Somn implements global input, distinguish Somn logical focus from the Thor's OEM controller-focus route and avoid pretending an app-local state change reroutes system input.
+
+### Milestone 2B — Page and surface foundation
+
+- [x] Introduce a small `PageId`/page-state model without a plugin framework.
+- [x] Separate current page from physical display assignment.
+- [x] Give primary and secondary surfaces explicit page and page-local selection state.
+- [x] Implement a minimal page switcher with useful Home, Applications, and Settings pages.
+- [x] Start with a finite, clamped Home → Applications → Settings deck; wrapping/rolling pages remain an open future policy.
+- [x] Map shoulders, keyboard brackets, and touch tabs to shared semantic previous/next/direct page operations.
+- [ ] Add horizontal swipe after a direction-lock gesture can be proven not to steal vertical app-list scrolls or clicks.
+- [ ] Add configurable secondary modes incrementally, starting with companion page and redundant Home.
+- [ ] Preserve page state when a secondary display appears, disappears, or rotates.
+- [x] Add a semantic Context/Commands action mapped to the Thor square button (`KEYCODE_BUTTON_SELECT`); the command-panel UI remains intentionally pending.
+- [ ] Use the context action for selection-specific operations rather than making it another confirm button.
+
+### Milestone 2C — Responsive shell and visual language
+
+- [ ] Define spacing, typography, color, border, selection, and command-hint tokens.
+- [ ] Build reusable Somn panel, list-row, status-bar, module-navigation, and command-bar components.
+- [x] Implement initial narrow, wide, and short-wide Compose layouts without a fixed-width application side pane.
+- [ ] Add application icons with asynchronous loading and a small cache.
+- [ ] Keep animation restrained and tied to navigation or state changes.
+- [ ] Test touch targets without turning the interface into oversized Material card soup.
+
+### Milestone 3 — Core product functionality
+
+#### Applications
+
+- [ ] Search and filtering.
+- [ ] Favorites and user-defined ordering.
+- [ ] Sorting and practical grouping.
+- [ ] Listen for package install, removal, enable, and label changes.
+- [ ] Handle multiple launcher activities from one package clearly.
+- [ ] Consider work profiles and additional users after current-user behavior is stable.
+
+#### Home
+
+- [ ] Favorites and shortcuts.
+- [ ] Time, battery, network, and storage information.
+- [ ] Recent or resumed applications where Android permits useful access.
+- [ ] Wallpaper integration.
+
+#### Settings
+
+- [ ] Secondary-display mode and pinned page.
+- [ ] Input bindings and repeat behavior.
+- [ ] Light/dark appearance and primary/secondary theme colors.
+- [ ] Module/page visibility.
+- [ ] Orientation preferences where Android permits them.
+
+#### Files
+
+- [ ] Storage Access Framework navigation.
+- [ ] Open files with associated applications.
+- [ ] Basic copy, move, rename, and delete operations.
+- [ ] Design controller-safe confirmation and error flows.
+
+#### ROM library
+
+- [ ] Local ROM discovery and user-selected library locations.
+- [ ] Emulator associations and display-targeted launching.
+- [ ] RomM server profiles, authentication, and library browsing.
+- [ ] Unified local/remote availability state.
+- [ ] Explicit download queue, progress, cancellation, and storage selection.
+- [ ] Compact metadata and artwork views, including a useful secondary-display presentation.
+
+#### Music
+
+- [ ] Local music library and playback queue.
+- [ ] Android media session and foreground playback service.
+- [ ] Jellyfin-compatible server profiles, authentication, browsing, and streaming.
+- [ ] Unified local/remote availability state.
+- [ ] Explicit offline downloads and cache management.
+- [ ] Secondary now-playing, queue, and artwork views.
+
+### Milestone 4 — Additional optional integrations
+
+- [ ] Steam library or compatible launcher/streaming integration.
+- [ ] Ensure every optional integration can be disabled completely.
+
+## Persistence and engineering work
+
+- [ ] Add DataStore when there are settings worth persisting.
+- [ ] Persist favorites, bindings, page arrangement, secondary mode, and theme choices.
+- [ ] Restore useful state after process death without restoring invalid display IDs.
+- [ ] Replace ad-hoc package refresh with `LauncherApps.Callback` or an equivalent lifecycle-aware observer.
+- [ ] Add unit tests for semantic input deduplication, selection, page navigation, and focus invariants.
+- [ ] Add targeted device tests for display assignment and task isolation where practical.
+- [ ] Keep diagnostics and structured logging available in development builds.
+- [ ] Avoid new Gradle modules until code size or dependency boundaries provide a concrete reason.
+
+## Near-term design questions
+
+- What is the initial directional page map on a single display?
+- Should page navigation wrap at boundaries?
+- Does redundant Home synchronize selection, or only page content?
+- Does showing the secondary tray also focus it, or are visibility and focus always separate commands?
+- When an application runs on primary, should secondary remain an interactive touch tray, a passive context panel, or configurable between both?
+- Should each physical surface remember its last page when the secondary display disconnects and returns?
+- How should portrait Home differ from short-wide handheld Home without feeling like two unrelated launchers?
+- Which module owns system-wide search, and should search appear as a page, overlay, or both?
+
+## Recommended immediate implementation
+
+The next implementation pass should focus on Milestones 2A and the smallest part of 2B:
+
+1. Add opt-in `HOME` support and investigate secondary-home ownership on the Thor.
+2. Fix secondary visibility/focus invariants.
+3. Test real application launches and secondary persistence.
+4. Introduce Home, Applications, and Settings as logical pages.
+5. Add basic directional page navigation that works on one or two displays.
+6. Validate portrait and landscape before adding deeper modules.
+
+This keeps Somn usable on a single-screen phone from the beginning while allowing dual-screen behavior to remain an extension of the same page model rather than a separate launcher architecture.
+
+## Explicit hardware checkpoint
+
+The next launcher-ownership step requires a user action: select Somn from Android's Home-app chooser, then inspect which component owns the Thor secondary display and how the OEM secondary home behaves. Do not implement `SECONDARY_HOME` or force a default launcher through ADB before that observation is recorded.
