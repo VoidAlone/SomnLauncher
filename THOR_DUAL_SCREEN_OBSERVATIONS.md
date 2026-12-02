@@ -2,6 +2,10 @@
 
 This document records behavior observed on physical AYN Thor hardware while developing Somn Launcher. It distinguishes confirmed device behavior from probe limitations and working hypotheses.
 
+All `com.example.somnlauncher` identities below are legacy values retained as captured pre-migration device evidence. The current package is `com.voidalone.somnlauncher`.
+
+On 2026-12-02 the current package was installed side-by-side, explicitly selected as HOME with user approval, and validated on both displays. After approval, the legacy app and test packages were removed. Android continued resolving HOME to `com.voidalone.somnlauncher/.MainActivity`; one current primary Home and one current native secondary Home remained, and the OEM panel mode was not changed.
+
 ## Test environment
 
 - Device: AYN Thor (`kalama`)

@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import android.content.Intent
 import android.os.Bundle
@@ -9,9 +9,9 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import com.example.somnlauncher.ui.theme.SomnLauncherTheme
+import com.voidalone.somnlauncher.ui.theme.SomnLauncherTheme
 
-const val ACTION_EXPLICIT_SECONDARY_WORKSPACE = "com.example.somnlauncher.action.EXPLICIT_SECONDARY_WORKSPACE"
+const val ACTION_EXPLICIT_SECONDARY_WORKSPACE = "com.voidalone.somnlauncher.action.EXPLICIT_SECONDARY_WORKSPACE"
 
 /** Standards-compliant SECONDARY_HOME host. Manifest launch mode is singleTop, never singleTask. */
 class SecondaryHomeActivity : SecondarySurfaceActivity() {

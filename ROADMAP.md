@@ -21,7 +21,11 @@ Somn is registered as `HOME` and is currently user-selected on the Thor. Primary
 
 `SecondaryDisplayCoordinator` is now the process authority for deterministic one-secondary-display discovery, generic/Thor power classification, observers, and identity-based native/explicit/Presentation host records. `LauncherState` consumes its derived summary and no longer owns role counters or mutable host-presence flags. Candidate routing is separate from actual host display identity, leaving a policy boundary for future multi-display work without implementing it now.
 
-Pass 2 stabilization is implemented in code: Android key normalization is separated from fixed command bindings, while each input host owns its duplicate history; touch intents transactionally update eligible logical focus; and the process session observes current-user package callbacks. Catalog refreshes are debounced when idle, immediately invalidate active generations, remain asynchronous and selection-preserving by component, keep known-good results usable, and are retryable after failure. Device/controller/package-change behavior still requires parent hardware validation.
+Pass 2 stabilization is implemented and validated on Thor: Android key normalization is separated from fixed command bindings, while each input host owns its duplicate history; touch intents transactionally update eligible logical focus; and the process session observes current-user package callbacks. Catalog refreshes are debounced when idle, immediately invalidate active generations, remain asynchronous and selection-preserving by component, keep known-good results usable, and are retryable after failure. Controller/touch routing, per-display Home/Back behavior, and live package-removal refresh were verified on-device.
+
+### Permanent package identity migration
+
+Somn now uses `com.voidalone.somnlauncher` as both its Android application ID and Kotlin namespace. The Thor migration is complete: the new package was installed side-by-side, explicitly selected as HOME with user approval, validated across both displays, and the legacy app/test packages were removed with user approval. Existing legacy app data did not migrate.
 
 ## Product model: pages and physical surfaces
 

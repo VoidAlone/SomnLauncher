@@ -1,4 +1,4 @@
-package com.example.somnlauncher.ui.theme
+package com.voidalone.somnlauncher.ui.theme
 
 import android.app.Activity
 import android.os.Build

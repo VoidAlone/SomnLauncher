@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import android.app.ActivityOptions
 import android.content.Intent
@@ -28,7 +28,7 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.example.somnlauncher", appContext.packageName)
+        assertEquals("com.voidalone.somnlauncher", appContext.packageName)
     }
 
     @Test

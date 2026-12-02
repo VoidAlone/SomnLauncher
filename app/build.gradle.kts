@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.somnlauncher"
+    namespace = "com.voidalone.somnlauncher"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.somnlauncher"
+        applicationId = "com.voidalone.somnlauncher"
         minSdk = 30
         targetSdk = 37
         versionCode = 1

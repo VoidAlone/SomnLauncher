@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 enum class DiscoveryState { IDLE, LOADING, READY, ERROR }
 

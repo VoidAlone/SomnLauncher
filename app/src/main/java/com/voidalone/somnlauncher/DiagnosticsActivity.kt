@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import android.app.ActivityOptions
 import android.app.Presentation
@@ -48,7 +48,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.somnlauncher.ui.theme.SomnLauncherTheme
+import com.voidalone.somnlauncher.ui.theme.SomnLauncherTheme
 import java.util.Locale
 
 private const val TAG = "SomnDiagnostics"

@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import android.app.Presentation
 import android.content.Intent
@@ -18,7 +18,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.Lifecycle
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.example.somnlauncher.ui.theme.SomnLauncherTheme
+import com.voidalone.somnlauncher.ui.theme.SomnLauncherTheme
 
 private const val MAIN_TAG = "SomnLauncher"
 private const val NATIVE_SECONDARY_HOME_GRACE_MS = 900L

@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import android.content.Intent
 import android.view.Display
@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostTaskPolicyTest {
+    @Test
+    fun explicitWorkspaceActionUsesPermanentPackageIdentity() {
+        assertEquals(
+            "com.voidalone.somnlauncher.action.EXPLICIT_SECONDARY_WORKSPACE",
+            ACTION_EXPLICIT_SECONDARY_WORKSPACE
+        )
+    }
+
     @Test
     fun aynThorIdentityIsExplicitAndInjectable() {
         assertTrue(isRecognizedAynThor(DisplayDeviceIdentity("AYN", "AYN Thor", "kalama")))

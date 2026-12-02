@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

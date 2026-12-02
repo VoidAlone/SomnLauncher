@@ -1,4 +1,4 @@
-package com.example.somnlauncher
+package com.voidalone.somnlauncher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

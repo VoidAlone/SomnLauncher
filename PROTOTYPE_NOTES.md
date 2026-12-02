@@ -1,5 +1,7 @@
 # Prototype notes
 
+Package IDs shown in dated sections before the permanent identity migration are legacy implementation descriptions or captured observations, not current commands or component names.
+
 ## Display and input diagnostics probe
 
 - Replaced the starter screen with a compact Compose diagnostics UI in the existing `:app` module.
@@ -228,4 +230,14 @@
 ### Verification and limitations
 
 - `:app:testDebugUnitTest`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` passed. Pure tests cover normalization/source/device identity, host-local exact-pair deduplication, key down/up consumption, repeats, unchanged bindings, immediate catalog invalidation/coalescing/retry, known-good refresh failures, component selection preservation/clamping, eligible primary/secondary touches, IDLE/OFF/unavailable transactional rejection, and controller continuation after touch.
-- Hardware validation was not performed in this pass. Current catalog scope remains `Process.myUserHandle()`; callbacks from other profiles are logged and ignored rather than claiming managed-profile support. No settings UI, persistence, permission, Accessibility, privileged API, package-ID, task, Thor adapter, Back, or display-lifecycle behavior was added or changed.
+- Subsequent Thor validation confirmed controller/touch routing, host-local alias handling, receiver-scoped nav Back, per-display Home focus, and package-removal catalog refresh. Current catalog scope remains `Process.myUserHandle()`; callbacks from other profiles are logged and ignored rather than claiming managed-profile support. No settings UI, persistence, permission, Accessibility, or privileged API was added.
+
+## Permanent package identity migration (2026-12-02)
+
+- Changed the application ID, Kotlin namespace, production/test package declarations, source paths, instrumented target assertion, and explicit secondary-workspace action prefix to `com.voidalone.somnlauncher`.
+- Manifest component names remain relative to the namespace, and custom task affinities continue to derive from `${applicationId}`. No app-defined provider is declared; the merged AndroidX Startup provider authority derives from the new application ID as `com.voidalone.somnlauncher.androidx-startup`.
+- The new ID is a distinct Android app. Legacy `com.example.somnlauncher` app data and default-HOME selection do not migrate.
+- Device migration completed on Thor. The new package was installed side-by-side, Android's exact HOME component was set to `com.voidalone.somnlauncher/.MainActivity` after explicit user approval, and primary/secondary launcher, controller/touch, Home/Back, and panel OFF→ON behavior passed.
+- After validation and explicit user approval, `com.example.somnlauncher` and `com.example.somnlauncher.test` were removed. The new package remained the resolved default HOME with one primary and one native secondary task; `dual_screen_display_mode` remained unchanged at `0`.
+- Removing the legacy packages triggered the new process-scoped package callback and refreshed the launchable catalog from 59 entries to 58, providing live validation of package-removal refresh.
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` and `git diff --check` passed. Packaged manifests confirm target ID `com.voidalone.somnlauncher`, test ID `com.voidalone.somnlauncher.test`, runner target, fully resolved components, application-derived affinities, and the AndroidX Startup authority.

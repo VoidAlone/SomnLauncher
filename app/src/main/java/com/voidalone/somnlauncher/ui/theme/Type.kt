@@ -1,4 +1,4 @@
-package com.example.somnlauncher.ui.theme
+package com.voidalone.somnlauncher.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
