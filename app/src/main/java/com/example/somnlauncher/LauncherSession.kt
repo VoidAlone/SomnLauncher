@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.UserHandle
 import android.util.Log
 import androidx.activity.ComponentActivity
 
@@ -20,20 +21,70 @@ class LauncherSession(private val application: Application) {
     val displayManager: DisplayManager = application.getSystemService(DisplayManager::class.java)
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
-    @Volatile private var discoveryStarted = false
+    private val catalogAuthority = CatalogRefreshAuthority()
+    private val catalogRefreshReasons = linkedSetOf<String>()
+    private var automaticRetryAvailable = true
+    private val catalogRefreshRunnable = Runnable {
+        val reason = synchronized(catalogRefreshReasons) {
+            catalogRefreshReasons.joinToString("+").also { catalogRefreshReasons.clear() }
+        }
+        requestCatalogLoad(reason.ifEmpty { "package_callback" }, invalidateActive = true)
+    }
+    private val automaticRetryRunnable = Runnable {
+        requestCatalogLoad("automatic_retry", invalidateActive = true)
+    }
     val secondaryDisplayCoordinator = SecondaryDisplayCoordinator(application, displayManager, state)
+
+    private val packageCallback = object : LauncherApps.Callback() {
+        override fun onPackageAdded(packageName: String, user: UserHandle) =
+            scheduleCatalogRefresh("package_added:$packageName", user)
+
+        override fun onPackageRemoved(packageName: String, user: UserHandle) =
+            scheduleCatalogRefresh("package_removed:$packageName", user)
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) =
+            scheduleCatalogRefresh("package_changed:$packageName", user)
+
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+            scheduleCatalogRefresh("packages_available:${packageNames.size}:replacing=$replacing", user)
+
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+            scheduleCatalogRefresh("packages_unavailable:${packageNames.size}:replacing=$replacing", user)
+    }
+
+    init {
+        launcherApps.registerCallback(packageCallback, mainHandler)
+        Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
+    }
 
     /** Installed by MainActivity only while the Presentation fallback exists. */
     var beforeSecondaryLaunch: (() -> Unit)? = null
 
     fun discoverAppsOnce() {
-        synchronized(this) {
-            if (discoveryStarted) return
-            discoveryStarted = true
-        }
-        state.updateStatus("Discovering launchable applications…")
+        requestCatalogLoad("host_discovery")
+    }
+
+    /** Direct retry seam for a future error action and focused tests. */
+    fun retryAppDiscovery() {
+        mainHandler.removeCallbacks(automaticRetryRunnable)
+        automaticRetryAvailable = true
+        requestCatalogLoad("direct_retry", invalidateActive = true)
+    }
+
+    fun retryTouchedDiscovery(surface: LauncherSurface) {
+        if (state.touchActivate(surface)) retryAppDiscovery()
+    }
+
+    private fun requestCatalogLoad(reason: String, invalidateActive: Boolean = false) {
+        val ticket = catalogAuthority.request(reason, invalidateActive) ?: return
+        state.beginDiscovery()
+        startCatalogLoad(ticket)
+    }
+
+    private fun startCatalogLoad(ticket: CatalogLoadTicket) {
+        Log.i(LAUNCHER_TAG, "event=catalog_refresh_started reason=${ticket.reason} generation=${ticket.generation}")
         Thread {
-            runCatching {
+            val result = runCatching {
                 val user = Process.myUserHandle()
                 launcherApps.getActivityList(null, user)
                     .asSequence()
@@ -42,14 +93,59 @@ class LauncherSession(private val application: Application) {
                     .distinctBy { it.component }
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
                     .toList()
-            }.onSuccess { result ->
-                Log.i(LAUNCHER_TAG, "event=apps_discovered count=${result.size}")
-                mainHandler.post { state.showApps(result) }
-            }.onFailure { error ->
-                Log.e(LAUNCHER_TAG, "Application discovery failed", error)
-                mainHandler.post { state.showError("${error.javaClass.simpleName}: ${error.message ?: "unknown error"}") }
             }
+            mainHandler.post { finishCatalogLoad(ticket, result) }
         }.apply { name = "Somn-app-discovery" }.start()
+    }
+
+    private fun finishCatalogLoad(ticket: CatalogLoadTicket, result: Result<List<LauncherApp>>) {
+        val completion = catalogAuthority.complete(ticket, result.isSuccess)
+        completion.next?.let {
+            Log.i(LAUNCHER_TAG, "event=catalog_refresh_superseded generation=${ticket.generation} nextGeneration=${it.generation}")
+            startCatalogLoad(it)
+            return
+        }
+        if (!completion.publish) return
+
+        result.onSuccess { apps ->
+            mainHandler.removeCallbacks(automaticRetryRunnable)
+            automaticRetryAvailable = true
+            state.showApps(apps)
+            Log.i(
+                LAUNCHER_TAG,
+                "event=catalog_refresh_complete reason=${ticket.reason} generation=${ticket.generation} count=${apps.size}"
+            )
+        }.onFailure { error ->
+            state.showError("${error.javaClass.simpleName}: ${error.message ?: "unknown error"}")
+            Log.e(
+                LAUNCHER_TAG,
+                "event=catalog_refresh_failed reason=${ticket.reason} generation=${ticket.generation}",
+                error
+            )
+            if (automaticRetryAvailable) {
+                automaticRetryAvailable = false
+                mainHandler.postDelayed(automaticRetryRunnable, 1_500L)
+            }
+        }
+    }
+
+    private fun scheduleCatalogRefresh(reason: String, user: UserHandle) {
+        if (user != Process.myUserHandle()) {
+            Log.i(LAUNCHER_TAG, "event=catalog_refresh_ignored reason=$reason user=$user")
+            return
+        }
+        val queuedReasons = synchronized(catalogRefreshReasons) {
+            catalogRefreshReasons += reason
+            catalogRefreshReasons.joinToString("+")
+        }
+        if (catalogAuthority.queueRefreshDuringLoad(queuedReasons)) {
+            synchronized(catalogRefreshReasons) { catalogRefreshReasons.clear() }
+            mainHandler.removeCallbacks(catalogRefreshRunnable)
+            Log.i(LAUNCHER_TAG, "event=catalog_refresh_queued reason=$queuedReasons")
+            return
+        }
+        mainHandler.removeCallbacks(catalogRefreshRunnable)
+        mainHandler.postDelayed(catalogRefreshRunnable, 250L)
     }
 
     fun isSomnDefaultHome(): Boolean {
@@ -79,6 +175,27 @@ class LauncherSession(private val application: Application) {
             LauncherCommand.CONTEXT_COMMANDS -> state.updateStatus("Context / Commands is reserved; panel UI is pending")
             LauncherCommand.OPEN_DIAGNOSTICS -> openDiagnostics()
         }
+    }
+
+    /** Central route for normalized host input, preserving Android Back versus semantic Back. */
+    fun dispatchInput(
+        host: ComponentActivity,
+        input: SemanticInputResult,
+        receiverSurface: LauncherSurface,
+        hostRole: LauncherHostRole
+    ): Boolean {
+        val decision = semanticInputDispatchDecision(input) ?: return false
+        if (decision.command == LauncherCommand.BACK) {
+            handleBack(
+                host,
+                decision.backOrigin ?: BackOrigin.SEMANTIC_INPUT,
+                receiverSurface,
+                hostRole
+            )
+        } else {
+            handleCommand(host, decision.command, receiverSurface, hostRole)
+        }
+        return true
     }
 
     fun handleBack(
@@ -133,13 +250,23 @@ class LauncherSession(private val application: Application) {
     fun activateSelection(host: ComponentActivity, surface: LauncherSurface) {
         when (state.page(surface)) {
             PageId.HOME -> state.setPage(surface, if (state.selection(surface) == 0) PageId.APPLICATIONS else PageId.SETTINGS)
-            PageId.APPLICATIONS -> launchSelected(surface)
+            PageId.APPLICATIONS -> {
+                if (state.canRetryDiscovery) retryAppDiscovery() else launchSelected(surface)
+            }
             PageId.SETTINGS -> when (state.selection(surface)) {
                 0 -> state.setPage(surface, PageId.APPLICATIONS)
                 1 -> state.toggleSecondaryBehavior()
                 else -> openDiagnostics()
             }
         }
+    }
+
+    fun activateTouchedSelection(host: ComponentActivity, surface: LauncherSurface) {
+        if (state.touchActivate(surface)) activateSelection(host, surface)
+    }
+
+    fun selectAndActivateTouchedSelection(host: ComponentActivity, surface: LauncherSurface, index: Int) {
+        if (state.touchSelect(surface, index)) activateSelection(host, surface)
     }
 
     fun launchSelected(surface: LauncherSurface) {

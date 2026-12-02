@@ -54,15 +54,18 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
                 LauncherScreen(
                     state = state,
                     surface = LauncherSurface.SECONDARY,
-                    onSelect = { state.activate(LauncherSurface.SECONDARY); state.select(LauncherSurface.SECONDARY, it) },
-                    onActivate = { session.activateSelection(this, LauncherSurface.SECONDARY) },
-                    onPageChange = { state.activate(LauncherSurface.SECONDARY); state.setPage(LauncherSurface.SECONDARY, it) },
+                    onSelect = { state.touchSelect(LauncherSurface.SECONDARY, it) },
+                    onSelectAndActivate = {
+                        session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, it)
+                    },
+                    onActivate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
+                    onPageChange = { state.touchPage(LauncherSurface.SECONDARY, it) },
+                    onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
                     onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
                     onToggleSecondary = { handleCommand(LauncherCommand.TOGGLE_SECONDARY) },
                     onDiagnostics = { handleCommand(LauncherCommand.OPEN_DIAGNOSTICS) },
                     onReactivateSecondary = {
-                        state.requestSecondaryActive()
-                        state.activate(LauncherSurface.SECONDARY)
+                        state.touchReactivateSecondary()
                     }
                 )
             }
@@ -73,6 +76,9 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (!validateHostIdentity()) return
+        if (isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.SECONDARY)) {
+            state.activate(LauncherSurface.SECONDARY)
+        }
         session.secondaryDisplayCoordinator.refreshTopology("secondary_new_intent")
         logPresence("secondary_activity_new_intent")
     }
@@ -99,12 +105,9 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val command = inputMapper.map(event)
-        if (command != null) {
-            handleCommand(command)
-            return true
-        }
-        if (inputMapper.isSemanticKey(event.keyCode)) return true
+        val input = inputMapper.process(event)
+        if (session.dispatchInput(this, input, LauncherSurface.SECONDARY, hostRole)) return true
+        if (input.consume) return true
         return super.dispatchKeyEvent(event)
     }
 

@@ -49,8 +49,10 @@ fun LauncherScreen(
     state: LauncherState,
     surface: LauncherSurface,
     onSelect: (Int) -> Unit,
+    onSelectAndActivate: (Int) -> Unit,
     onActivate: () -> Unit,
     onPageChange: (PageId) -> Unit,
+    onRetryDiscovery: () -> Unit,
     onToggleFocus: () -> Unit,
     onToggleSecondary: () -> Unit,
     onDiagnostics: () -> Unit,
@@ -105,9 +107,18 @@ fun LauncherScreen(
         Spacer(Modifier.height(7.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (page) {
-                PageId.HOME -> HomePage(state, surface, onSelect, onActivate)
-                PageId.APPLICATIONS -> ApplicationsPage(state, surface, onSelect, onActivate, onToggleFocus, onToggleSecondary, onDiagnostics)
-                PageId.SETTINGS -> SettingsPage(state, surface, onSelect, onActivate)
+                PageId.HOME -> HomePage(state, surface, onSelectAndActivate)
+                PageId.APPLICATIONS -> ApplicationsPage(
+                    state,
+                    surface,
+                    onSelect,
+                    onActivate,
+                    onRetryDiscovery,
+                    onToggleFocus,
+                    onToggleSecondary,
+                    onDiagnostics
+                )
+                PageId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivate)
             }
         }
         Spacer(Modifier.height(7.dp))
@@ -124,7 +135,7 @@ fun LauncherScreen(
 }
 
 @Composable
-private fun HomePage(state: LauncherState, surface: LauncherSurface, onSelect: (Int) -> Unit, onActivate: () -> Unit) {
+private fun HomePage(state: LauncherState, surface: LauncherSurface, onSelectAndActivate: (Int) -> Unit) {
     val clock by produceState(initialValue = formatTime()) {
         while (true) {
             value = formatTime()
@@ -152,8 +163,8 @@ private fun HomePage(state: LauncherState, surface: LauncherSurface, onSelect: (
             Column(Modifier.fillMaxWidth().border(1.dp, Border).background(Panel).padding(12.dp)) {
                 Text("SHORTCUTS", color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                SelectableAction(0, state.selection(surface), "APPLICATIONS", "Browse and launch installed apps", onSelect, onActivate)
-                SelectableAction(1, state.selection(surface), "SETTINGS", "Inspect shell and display state", onSelect, onActivate)
+                SelectableAction(0, state.selection(surface), "APPLICATIONS", "Browse and launch installed apps", onSelectAndActivate)
+                SelectableAction(1, state.selection(surface), "SETTINGS", "Inspect shell and display state", onSelectAndActivate)
                 Spacer(Modifier.height(8.dp))
                 Text("Use ↑↓ + A or touch a shortcut.", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
@@ -174,6 +185,7 @@ private fun ApplicationsPage(
     surface: LauncherSurface,
     onSelect: (Int) -> Unit,
     onActivate: () -> Unit,
+    onRetryDiscovery: () -> Unit,
     onToggleFocus: () -> Unit,
     onToggleSecondary: () -> Unit,
     onDiagnostics: () -> Unit
@@ -194,8 +206,12 @@ private fun ApplicationsPage(
                     Text(state.apps.size.toString().padStart(3, '0'), color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                 }
                 when {
-                    state.loading -> MessagePanel("SCANNING CURRENT USER…", Amber)
-                    state.error != null -> MessagePanel("ERROR // ${state.error}", Color(0xFFFF7B7B))
+                    state.loading && state.apps.isEmpty() -> MessagePanel("SCANNING CURRENT USER…", Amber)
+                    state.error != null && state.apps.isEmpty() -> MessagePanel(
+                        "ERROR // ${state.error} • TOUCH / A TO RETRY",
+                        Color(0xFFFF7B7B),
+                        onRetryDiscovery
+                    )
                     state.apps.isEmpty() -> MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", Muted)
                     else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         itemsIndexed(state.apps, key = { _, app -> app.component.flattenToString() }) { index, app ->
@@ -270,7 +286,7 @@ private fun CompactSelectionBar(state: LauncherState, surface: LauncherSurface, 
 }
 
 @Composable
-private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelect: (Int) -> Unit, onActivate: () -> Unit) {
+private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelectAndActivate: (Int) -> Unit) {
     val selected = state.selection(surface)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -294,7 +310,7 @@ private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelec
             Column(Modifier.fillMaxWidth().border(1.dp, Border).background(Panel).padding(12.dp)) {
                 Text("ACTIONS", color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
-                SelectableAction(0, selected, "OPEN APPLICATIONS", "Switch this surface", onSelect, onActivate)
+                SelectableAction(0, selected, "OPEN APPLICATIONS", "Switch this surface", onSelectAndActivate)
                 SelectableAction(
                     1,
                     selected,
@@ -304,10 +320,9 @@ private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelec
                         else -> "ACTIVATE SECONDARY"
                     },
                     "Requested mode is preserved while the panel is off",
-                    onSelect,
-                    onActivate
+                    onSelectAndActivate
                 )
-                SelectableAction(2, selected, "OPEN DIAGNOSTICS", "Display and input probe", onSelect, onActivate)
+                SelectableAction(2, selected, "OPEN DIAGNOSTICS", "Display and input probe", onSelectAndActivate)
             }
         }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -362,12 +377,12 @@ private fun SecondaryIdleScreen(state: LauncherState, onReactivate: () -> Unit) 
 }
 
 @Composable
-private fun SelectableAction(index: Int, selected: Int, title: String, detail: String, onSelect: (Int) -> Unit, onActivate: () -> Unit) {
+private fun SelectableAction(index: Int, selected: Int, title: String, detail: String, onSelectAndActivate: (Int) -> Unit) {
     val active = index == selected
     Row(
         Modifier.fillMaxWidth().padding(top = 3.dp).border(1.dp, if (active) Mint else Border)
             .background(if (active) Color(0xFF183A34) else Color.Transparent)
-            .clickable { onSelect(index); onActivate() }.padding(8.dp)
+            .clickable { onSelectAndActivate(index) }.padding(8.dp)
     ) {
         Text(if (active) "▶ " else "  ", color = Mint)
         Column {
@@ -387,8 +402,13 @@ private fun InfoLine(label: String, value: String) {
 }
 
 @Composable
-private fun MessagePanel(message: String, color: Color) {
-    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+private fun MessagePanel(message: String, color: Color, onClick: (() -> Unit)? = null) {
+    val modifier = if (onClick == null) {
+        Modifier.fillMaxSize().padding(20.dp)
+    } else {
+        Modifier.fillMaxSize().clickable(onClick = onClick).padding(20.dp)
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
         Text(message, color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
     }
 }

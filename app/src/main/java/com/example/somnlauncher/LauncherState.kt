@@ -1,8 +1,8 @@
 package com.example.somnlauncher
 
 import android.content.ComponentName
+import android.content.Intent
 import android.os.UserHandle
-import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,7 +10,8 @@ import androidx.compose.runtime.setValue
 data class LauncherApp(
     val label: String,
     val component: ComponentName,
-    val user: UserHandle
+    val user: UserHandle,
+    val componentKey: String = component.flattenToString()
 )
 
 enum class LauncherSurface { PRIMARY, SECONDARY }
@@ -43,6 +44,15 @@ enum class LauncherHostRole {
 enum class BackOutcome { NAVIGATED_TO_HOME, CONSUMED_AT_ROOT, EXIT_HOST }
 
 enum class BackOrigin { SEMANTIC_INPUT, ANDROID_SYSTEM }
+
+fun isHomeIntentForSurface(
+    action: String?,
+    categories: Set<String>?,
+    surface: LauncherSurface
+): Boolean = action == Intent.ACTION_MAIN && when (surface) {
+    LauncherSurface.PRIMARY -> Intent.CATEGORY_HOME in categories.orEmpty()
+    LauncherSurface.SECONDARY -> Intent.CATEGORY_SECONDARY_HOME in categories.orEmpty()
+}
 
 data class BackResult(
     val targetSurface: LauncherSurface,
@@ -110,20 +120,45 @@ class LauncherState {
 
     val secondaryLaunchEligible: Boolean
         get() = secondaryDisplayUsable && effectiveSecondaryBehavior == SecondaryBehavior.ACTIVE
+    val canRetryDiscovery: Boolean
+        get() = apps.isEmpty() && error != null && !loading
 
     fun showApps(result: List<LauncherApp>) {
+        val primaryComponent = apps.getOrNull(primarySurface.applicationSelection)?.componentKey
+        val secondaryComponent = apps.getOrNull(secondarySurface.applicationSelection)?.componentKey
         apps = result
         loading = false
         error = null
-        primarySurface = primarySurface.copy(applicationSelection = primarySurface.applicationSelection.coerceInApps())
-        secondarySurface = secondarySurface.copy(applicationSelection = secondarySurface.applicationSelection.coerceInApps())
+        primarySurface = primarySurface.copy(
+            applicationSelection = result.indexOfFirst { it.componentKey == primaryComponent }
+                .takeIf { it >= 0 } ?: primarySurface.applicationSelection.coerceInApps()
+        )
+        secondarySurface = secondarySurface.copy(
+            applicationSelection = result.indexOfFirst { it.componentKey == secondaryComponent }
+                .takeIf { it >= 0 } ?: secondarySurface.applicationSelection.coerceInApps()
+        )
         status = if (result.isEmpty()) "No launchable applications are visible to this user" else "${result.size} applications ready"
+    }
+
+    fun beginDiscovery() {
+        loading = true
+        error = null
+        status = if (apps.isEmpty()) {
+            "Discovering launchable applications…"
+        } else {
+            "Refreshing ${apps.size} launchable applications…"
+        }
     }
 
     fun showError(message: String) {
         loading = false
-        error = message
-        status = "Application discovery failed"
+        if (apps.isEmpty()) {
+            error = message
+            status = "Application discovery failed • press A or touch to retry"
+        } else {
+            error = null
+            status = "Application refresh failed • keeping ${apps.size} known applications"
+        }
     }
 
     fun consumeSecondarySummary(summary: SecondaryTopologySummary) {
@@ -190,6 +225,29 @@ class LauncherState {
             }
         }
         logicalFocus = surface
+    }
+
+    /** Selects from touch and reports whether the surface is eligible for an immediate action. */
+    fun touchSelect(surface: LauncherSurface, index: Int): Boolean {
+        if (!activateForTouch(surface)) return false
+        select(surface, index)
+        return true
+    }
+
+    fun touchPage(surface: LauncherSurface, page: PageId): Boolean {
+        if (!activateForTouch(surface)) return false
+        setPage(surface, page)
+        return true
+    }
+
+    /** Returns whether this touch is allowed to act on the requested logical surface. */
+    fun touchActivate(surface: LauncherSurface): Boolean {
+        return activateForTouch(surface)
+    }
+
+    fun touchReactivateSecondary() {
+        requestSecondaryActive()
+        activate(LauncherSurface.SECONDARY)
     }
 
     fun toggleLogicalFocus() {
@@ -267,6 +325,7 @@ class LauncherState {
         receiverSurface: LauncherSurface,
         hostRole: LauncherHostRole
     ): BackResult {
+        if (origin == BackOrigin.ANDROID_SYSTEM) activate(receiverSurface)
         val targetSurface = when (origin) {
             BackOrigin.SEMANTIC_INPUT -> logicalFocus
             BackOrigin.ANDROID_SYSTEM -> receiverSurface
@@ -292,6 +351,11 @@ class LauncherState {
         if (surface == LauncherSurface.PRIMARY) primarySurface = value else secondarySurface = value
     }
 
+    private fun activateForTouch(surface: LauncherSurface): Boolean {
+        activate(surface)
+        return logicalFocus == surface
+    }
+
     private fun enforceSecondaryFocusInvariant() {
         if ((!secondarySurfacePresent || !secondaryInteractive) && logicalFocus == LauncherSurface.SECONDARY) {
             logicalFocus = LauncherSurface.PRIMARY
@@ -299,48 +363,4 @@ class LauncherState {
     }
 
     private fun Int.coerceInApps(): Int = if (apps.isEmpty()) 0 else coerceIn(apps.indices)
-}
-
-/** Converts raw controller/keyboard keys to commands and suppresses Thor's A/center and B/back pairs. */
-class SemanticInputMapper {
-    private var lastCommand: LauncherCommand? = null
-    private var lastKeyCode = KeyEvent.KEYCODE_UNKNOWN
-    private var lastEventTime = Long.MIN_VALUE
-
-    fun isSemanticKey(keyCode: Int): Boolean = rawCommand(keyCode) != null
-
-    fun map(event: KeyEvent): LauncherCommand? {
-        if (event.action != KeyEvent.ACTION_DOWN) return null
-        val command = rawCommand(event.keyCode) ?: return null
-        val repeatable = command in setOf(
-            LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT
-        )
-        if (!repeatable && event.repeatCount > 0) return null
-
-        val isDuplicatePair = command in setOf(LauncherCommand.CONFIRM, LauncherCommand.BACK) &&
-            command == lastCommand && event.keyCode != lastKeyCode && event.eventTime - lastEventTime in 0..180
-        if (isDuplicatePair) return null
-
-        lastCommand = command
-        lastKeyCode = event.keyCode
-        lastEventTime = event.eventTime
-        return command
-    }
-
-    private fun rawCommand(keyCode: Int): LauncherCommand? = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> LauncherCommand.UP
-        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> LauncherCommand.DOWN
-        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> LauncherCommand.LEFT
-        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> LauncherCommand.RIGHT
-        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_LEFT_BRACKET -> LauncherCommand.PREVIOUS_PAGE
-        KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_RIGHT_BRACKET -> LauncherCommand.NEXT_PAGE
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
-        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE -> LauncherCommand.CONFIRM
-        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> LauncherCommand.BACK
-        KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_F -> LauncherCommand.TOGGLE_LOGICAL_FOCUS
-        KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_P -> LauncherCommand.TOGGLE_SECONDARY
-        KeyEvent.KEYCODE_BUTTON_SELECT -> LauncherCommand.CONTEXT_COMMANDS
-        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_T -> LauncherCommand.OPEN_DIAGNOSTICS
-        else -> null
-    }
 }

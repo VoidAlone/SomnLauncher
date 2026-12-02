@@ -21,6 +21,8 @@ Somn is registered as `HOME` and is currently user-selected on the Thor. Primary
 
 `SecondaryDisplayCoordinator` is now the process authority for deterministic one-secondary-display discovery, generic/Thor power classification, observers, and identity-based native/explicit/Presentation host records. `LauncherState` consumes its derived summary and no longer owns role counters or mutable host-presence flags. Candidate routing is separate from actual host display identity, leaving a policy boundary for future multi-display work without implementing it now.
 
+Pass 2 stabilization is implemented in code: Android key normalization is separated from fixed command bindings, while each input host owns its duplicate history; touch intents transactionally update eligible logical focus; and the process session observes current-user package callbacks. Catalog refreshes are debounced when idle, immediately invalidate active generations, remain asynchronous and selection-preserving by component, keep known-good results usable, and are retryable after failure. Device/controller/package-change behavior still requires parent hardware validation.
+
 ## Product model: pages and physical surfaces
 
 Somn should support ordinary single-screen phones, controller handhelds, and dual-screen devices through the same conceptual model.
@@ -130,7 +132,7 @@ Important requirements:
 - [x] Define initial show/hide/focus behavior: show preserves focus; hide/dismiss/loss returns focus to primary; Y/F changes logical focus only while the secondary is visible.
 - [x] Route ordinary launcher-icon starts by runtime launch display, with a transparent entry activity and no launcher-default changes.
 - [x] Centralize Back policy: nested surfaces return Home; primary Home and both secondary roots consume Back; ordinary non-default app mode may exit at its Home root.
-- [x] Distinguish semantic controller/keyboard Back from Android host Back: semantic Back follows Somn logical focus, while dispatcher/predictive Back follows the physical host surface.
+- [x] Distinguish controller-B/Escape semantic Back from Android host Back: semantic Back follows Somn logical focus, while dispatch-key `KEYCODE_BACK`, dispatcher, and predictive Back follow and focus the eligible physical host surface.
 - [x] Give primary Home, native secondary Home, explicit workspace, and Diagnostics distinct reusable task identities; reject malformed secondary-Home starts on display 0.
 - [x] Physically confirm Back containment and that Home is framework-routed to Somn rather than consumed by app-local input handling.
 - [x] Derive secondary physical usability through one coordinator: generic devices use public `Display.state`; recognized AYN Thor devices additionally observe read-only `dual_screen_display_mode` because logical display state does not reliably expose physical blanking.
@@ -179,7 +181,7 @@ Important requirements:
 - [ ] Search and filtering.
 - [ ] Favorites and user-defined ordering.
 - [ ] Sorting and practical grouping.
-- [ ] Listen for package install, removal, enable, and label changes.
+- [x] Listen for current-user package install, removal, change, availability, and label/enablement refresh signals.
 - [ ] Handle multiple launcher activities from one package clearly.
 - [ ] Consider work profiles and additional users after current-user behavior is stable.
 
@@ -233,8 +235,8 @@ Important requirements:
 - [ ] Add DataStore when there are settings worth persisting.
 - [ ] Persist favorites, bindings, page arrangement, secondary mode, and theme choices.
 - [ ] Restore useful state after process death without restoring invalid display IDs.
-- [ ] Replace ad-hoc package refresh with `LauncherApps.Callback` or an equivalent lifecycle-aware observer.
-- [ ] Add unit tests for semantic input deduplication, selection, page navigation, and focus invariants.
+- [x] Replace ad-hoc package refresh with a process-scoped `LauncherApps.Callback`, debounced generation authority, and retryable discovery.
+- [x] Add unit tests for semantic input normalization/deduplication, touch/controller continuation, selection, page navigation, and focus invariants.
 - [ ] Add targeted device tests for display assignment and task isolation where practical.
 - [ ] Keep diagnostics and structured logging available in development builds.
 - [ ] Avoid new Gradle modules until code size or dependency boundaries provide a concrete reason.

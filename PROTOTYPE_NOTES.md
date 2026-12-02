@@ -33,7 +33,7 @@
 - D-pad or W/S: previous/next application
 - Left/right, A/D, or shoulders: page by eight
 - A, D-pad center, Enter, or Space: launch selection
-- B, Back, or Escape: return logical focus to primary (at launcher root it is consumed)
+- Controller B or Escape: semantic Back; Android/nav Back targets the receiving surface
 - Y or F: switch logical focus
 - X or P: show/hide the secondary surface
 - Start or T: open diagnostics
@@ -69,7 +69,7 @@
 - D-pad up/down or W/S: move the current page's local selection
 - D-pad left/right or A/D: page the Applications list by eight (unchanged)
 - Controller A, D-pad center, Enter, or Space: activate the current selection
-- B/Back/Escape: return logical focus to primary when secondary is active
+- Controller B/Escape: semantic Back; Android/nav Back targets and focuses its eligible receiving surface
 - Y/F: toggle logical focus, only when the secondary surface is visible
 - X/P: show/hide the secondary surface
 - Start/T: open Diagnostics
@@ -145,7 +145,7 @@
 
 - Moved the ordinary launcher icon filter from `MainActivity` to transparent/no-history `LauncherEntryActivity`. Runtime default-display launches bring `MainActivity` forward; valid non-default-display launches bring/create `SecondaryWorkspaceActivity` on that same display through `ActivityOptions`. Invalid or unavailable display data falls back to primary with structured logging. Display IDs are never hard-coded.
 - Split the former dual-role secondary Activity. `SecondaryHomeActivity` now has standards-compatible `singleTop` and a dedicated affinity for native `SECONDARY_HOME`; dedicated-affinity `SecondaryWorkspaceActivity` is `singleTask` for the Thor's explicit ordinary workspace. A shared `SecondarySurfaceActivity` owns their identical Compose, input, and process-session behavior, so secondary page/selection state survives repeated icon taps while the process lives.
-- Added one `LauncherState.handleBack` policy used by semantic controller/keyboard Back and both Activities' `OnBackPressedDispatcher` callbacks (including AndroidX predictive Back). Applications/Settings unwind to Home on the receiving surface only. Launcher roots never finish or reveal Launcher3. The explicitly modeled exception is primary ordinary-app fallback mode, which may finish from Home when Somn is not acting as Home.
+- Added one `LauncherState.handleBack` policy used by semantic controller-B/Escape Back and receiver-scoped Android/nav/predictive Back. Applications/Settings unwind according to that origin. Launcher roots never finish or reveal Launcher3. The explicitly modeled exception is primary ordinary-app fallback mode, which may finish from Home when Somn is not acting as Home.
 - Existing X ACTIVE/IDLE, Y logical focus, app launch placement, Presentation fallback, native/explicit roles, D-pad hat pass-through, and Context/Commands semantics are unchanged. The Thor B/BACK pair still passes through the existing semantic-key deduplicator.
 
 ### Verification and limitations
@@ -173,8 +173,8 @@
 
 ## Semantic versus Android Back
 
-- Controller B, dispatch-key `KEYCODE_BACK`, and Escape are semantic commands and follow `LauncherState.logicalFocus`, even when Thor physically delivers them to the other Somn Activity. Android dispatcher/predictive Back remains tied to the Activity's actual surface.
-- Root exit is receiver-safe: primary ordinary-app fallback can finish only when Back targets that same primary host. Remote semantic Back at another surface's root is consumed and cannot finish the receiver. Thor's paired B/BACK deduplication is unchanged.
+- Controller B and Escape remain semantic commands and follow `LauncherState.logicalFocus`, even when Thor delivers them to the opposite Somn host. Dispatch-key `KEYCODE_BACK`, dispatcher Back, and predictive Back are receiver-scoped Android-system Back; they focus the eligible receiving surface before navigating it.
+- Root exit is receiver-safe: primary ordinary-app fallback can finish only when Back targets that same primary host. Remote semantic Back at another surface's root is consumed and cannot finish the receiver. Thor's paired B/BACK deduplication remains host/device scoped, with controller B retaining semantic routing.
 - Back handling now emits structured `event=back_handled` diagnostics with origin, receiver, target, host role, outcome, and finish decision. JVM tests cover both cross-surface semantic directions, opposite-focus system Back, and remote fallback-root safety.
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed, and `adb install -r` succeeded on Thor `74e327cc`. HOME remained `com.example.somnlauncher/.MainActivity`; no connected tests, task commands, default changes, or input injection were used.
 
@@ -217,3 +217,15 @@
 - `:app:testDebugUnitTest`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` passed. Focused JVM coverage includes overlapping recreation, all-explicit native retirement, stale unregister, replaced-display routing isolation, deferred native restoration, generic/Thor transition gates, Presentation callback identity, and primary role recomputation.
 - Installed with `adb install -r` on Thor `74e327cc`; HOME remained `com.example.somnlauncher/.MainActivity`. Read-only mode was `dual_screen_display_mode=0`, while public display 4 state was OFF, so logs correctly derived OFF and no display-4 icon launch or secondary restoration was forced. Three resolved HOME starts left one live `MainActivity` record in one display-0 Home task.
 - No panel setting/power, launcher default, permission, Accessibility, privileged API, or connected test was changed/run. Physical focused OFF→ON behavior and overlapping real Activity recreation remain covered by policy tests rather than a panel-power-changing device test.
+
+## Pass 2 input, touch, and catalog stabilization (2026-12-02)
+
+- Split raw Android key decoding into normalized control identities and fixed command bindings. Each Activity/Presentation input host owns its mutable duplicate history. Bound key-up events remain consumed, only directional commands repeat, and only same-device Thor A/center and B/back pairs deduplicate; unknown device IDs and keyboard aliases do not conflate. Joystick hat motion still passes to Android for D-pad synthesis. Current mappings are unchanged; persistence and a rebinding UI remain deferred.
+- Added `LauncherState` touch intent entry points for select, direct page change, activation, and secondary reactivation. Eligible touches transfer logical focus before acting, while IDLE/OFF/unavailable secondary touches transactionally reject focus, page, selection, and activation changes. Controller navigation therefore continues from the touched surface/page/selection.
+- `LauncherSession` now owns a process-lifetime current-user `LauncherApps.Callback`. Added/removed/changed/available/unavailable bursts debounce while idle and immediately invalidate an active catalog generation; superseded results cannot publish and roll directly into one coalesced follow-up. Successful refreshes preserve each surface's application selection by `ComponentName` when possible and clamp when an item disappears. Known-good lists remain visible and launchable through refresh/failure. Somn remains excluded.
+- Replaced the one-shot discovery latch with an explicit idle/loading/ready/error authority. Concurrent callers coalesce, failures receive one modest automatic retry, and initial empty-state errors support A/confirm or touch retry through `retryAppDiscovery()` without adding a new screen.
+
+### Verification and limitations
+
+- `:app:testDebugUnitTest`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` passed. Pure tests cover normalization/source/device identity, host-local exact-pair deduplication, key down/up consumption, repeats, unchanged bindings, immediate catalog invalidation/coalescing/retry, known-good refresh failures, component selection preservation/clamping, eligible primary/secondary touches, IDLE/OFF/unavailable transactional rejection, and controller continuation after touch.
+- Hardware validation was not performed in this pass. Current catalog scope remains `Process.myUserHandle()`; callbacks from other profiles are logged and ignored rather than claiming managed-profile support. No settings UI, persistence, permission, Accessibility, privileged API, package-ID, task, Thor adapter, Back, or display-lifecycle behavior was added or changed.

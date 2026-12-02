@@ -70,4 +70,36 @@ class HostTaskPolicyTest {
             diagnosticsLaunchFlags()
         )
     }
+
+    @Test
+    fun homeIntentCategoriesChooseOnlyTheirPhysicalSurface() {
+        assertTrue(
+            isHomeIntentForSurface(
+                Intent.ACTION_MAIN,
+                setOf(Intent.CATEGORY_HOME),
+                LauncherSurface.PRIMARY
+            )
+        )
+        assertTrue(
+            isHomeIntentForSurface(
+                Intent.ACTION_MAIN,
+                setOf(Intent.CATEGORY_SECONDARY_HOME),
+                LauncherSurface.SECONDARY
+            )
+        )
+        assertFalse(
+            isHomeIntentForSurface(
+                Intent.ACTION_VIEW,
+                setOf(Intent.CATEGORY_HOME),
+                LauncherSurface.PRIMARY
+            )
+        )
+        assertFalse(
+            isHomeIntentForSurface(
+                Intent.ACTION_MAIN,
+                setOf(Intent.CATEGORY_LAUNCHER),
+                LauncherSurface.SECONDARY
+            )
+        )
+    }
 }

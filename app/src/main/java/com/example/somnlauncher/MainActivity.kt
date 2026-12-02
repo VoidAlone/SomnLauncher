@@ -60,9 +60,13 @@ class MainActivity : ComponentActivity() {
                 LauncherScreen(
                     state = state,
                     surface = LauncherSurface.PRIMARY,
-                    onSelect = { state.activate(LauncherSurface.PRIMARY); state.select(LauncherSurface.PRIMARY, it) },
-                    onActivate = { session.activateSelection(this, LauncherSurface.PRIMARY) },
-                    onPageChange = { state.activate(LauncherSurface.PRIMARY); state.setPage(LauncherSurface.PRIMARY, it) },
+                    onSelect = { state.touchSelect(LauncherSurface.PRIMARY, it) },
+                    onSelectAndActivate = {
+                        session.selectAndActivateTouchedSelection(this, LauncherSurface.PRIMARY, it)
+                    },
+                    onActivate = { session.activateTouchedSelection(this, LauncherSurface.PRIMARY) },
+                    onPageChange = { state.touchPage(LauncherSurface.PRIMARY, it) },
+                    onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.PRIMARY) },
                     onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
                     onToggleSecondary = { handleCommand(LauncherCommand.TOGGLE_SECONDARY) },
                     onDiagnostics = { handleCommand(LauncherCommand.OPEN_DIAGNOSTICS) },
@@ -93,6 +97,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.PRIMARY)) {
+            state.activate(LauncherSurface.PRIMARY)
+        }
         refreshPrimaryHostRole("new_intent")
         scheduleSecondaryWorkspaceCheck("primary_new_intent")
     }
@@ -122,12 +129,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val command = inputMapper.map(event)
-        if (command != null) {
-            handleCommand(command)
-            return true
-        }
-        if (inputMapper.isSemanticKey(event.keyCode)) return true
+        val input = inputMapper.process(event)
+        if (session.dispatchInput(this, input, LauncherSurface.PRIMARY, currentHostRole())) return true
+        if (input.consume) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -229,9 +233,21 @@ class MainActivity : ComponentActivity() {
                         LauncherHostRole.PRESENTATION_FALLBACK
                     )
                 },
-                select = { index -> state.activate(LauncherSurface.SECONDARY); state.select(LauncherSurface.SECONDARY, index) },
-                activate = { session.activateSelection(this, LauncherSurface.SECONDARY) },
-                pageChange = { page -> state.activate(LauncherSurface.SECONDARY); state.setPage(LauncherSurface.SECONDARY, page) },
+                inputSink = {
+                    session.dispatchInput(
+                        this,
+                        it,
+                        LauncherSurface.SECONDARY,
+                        LauncherHostRole.PRESENTATION_FALLBACK
+                    )
+                },
+                select = { index -> state.touchSelect(LauncherSurface.SECONDARY, index) },
+                selectAndActivate = { index ->
+                    session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, index)
+                },
+                activate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
+                pageChange = { page -> state.touchPage(LauncherSurface.SECONDARY, page) },
+                retryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
                 dismissed = { dismissed ->
                     session.secondaryDisplayCoordinator.unregisterPresentationHost(dismissed)
                     if (shouldClearPresentation(secondaryPresentation, dismissed)) {
@@ -284,9 +300,12 @@ private class LauncherPresentation(
     private val targetDisplay: Display,
     private val state: LauncherState,
     private val commandSink: (LauncherCommand) -> Unit,
+    private val inputSink: (SemanticInputResult) -> Boolean,
     private val select: (Int) -> Unit,
+    private val selectAndActivate: (Int) -> Unit,
     private val activate: () -> Unit,
     private val pageChange: (PageId) -> Unit,
+    private val retryDiscovery: () -> Unit,
     private val dismissed: (LauncherPresentation) -> Unit
 ) : Presentation(host, targetDisplay) {
     private val inputMapper = SemanticInputMapper()
@@ -309,14 +328,15 @@ private class LauncherPresentation(
                         state = state,
                         surface = LauncherSurface.SECONDARY,
                         onSelect = select,
+                        onSelectAndActivate = selectAndActivate,
                         onActivate = activate,
                         onPageChange = pageChange,
+                        onRetryDiscovery = retryDiscovery,
                         onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
                         onToggleSecondary = { commandSink(LauncherCommand.TOGGLE_SECONDARY) },
                         onDiagnostics = { commandSink(LauncherCommand.OPEN_DIAGNOSTICS) },
                         onReactivateSecondary = {
-                            state.requestSecondaryActive()
-                            state.activate(LauncherSurface.SECONDARY)
+                            state.touchReactivateSecondary()
                         }
                     )
                 }
@@ -332,12 +352,9 @@ private class LauncherPresentation(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val command = inputMapper.map(event)
-        if (command != null) {
-            commandSink(command)
-            return true
-        }
-        if (inputMapper.isSemanticKey(event.keyCode)) return true
+        val input = inputMapper.process(event)
+        if (inputSink(input)) return true
+        if (input.consume) return true
         return super.dispatchKeyEvent(event)
     }
 
