@@ -13,13 +13,15 @@ The first vertical slice can:
 - Render a shared Compose interface on the Thor's secondary display.
 - Launch activities onto a requested display.
 - Isolate secondary launch tests from the launcher's task.
-- Expose the original display/input diagnostics screen.
+- Expose the original display/input diagnostics screen from Settings in debuggable builds only.
 - Render an independent finite Home → Applications → Settings page deck on each surface.
 - Offer responsive narrow/wide/short-wide application layouts and touch page tabs.
 
 Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` remains standards-compliant for native `SECONDARY_HOME`. Thor secondary routing is runtime-dependent: unlocked logs now confirm the framework can start Somn natively, while Launcher3 remains configured as the secondary package and has owned the lower Home in other observed states. A separate single-task `SecondaryWorkspaceActivity` therefore remains the fallback. Native ownership takes precedence and retires every live same-display explicit workspace. All hosts share one Compose/session state. A display-aware `LauncherEntryActivity` routes icon launches without rendering primary UI on the lower panel; `Presentation` remains ordinary non-HOME fallback only.
 
 `SecondaryDisplayCoordinator` is now the process authority for deterministic one-secondary-display discovery, generic/Thor power classification, observers, and identity-based native/explicit/Presentation host records. `LauncherState` consumes its derived summary and no longer owns role counters or mutable host-presence flags. Candidate routing is separate from actual host display identity, leaving a policy boundary for future multi-display work without implementing it now.
+
+Secondary state now has only physical `UNAVAILABLE`/`OFF`/`ON` truth and logical `PRIMARY`/`SECONDARY` focus. The temporary manual ACTIVE/IDLE preference and idle surface were removed. X/P and Start/T are normalized for future use but intentionally unbound; Diagnostics is a Settings action only when the application is debuggable.
 
 Pass 2 stabilization is implemented and validated on Thor: Android key normalization is separated from fixed command bindings, while each input host owns its duplicate history; touch intents transactionally update eligible logical focus; and the process session observes current-user package callbacks. Catalog refreshes are debounced when idle, immediately invalidate active generations, remain asynchronous and selection-preserving by component, keep known-good results usable, and are retryable after failure. Controller/touch routing, per-display Home/Back behavior, and live package-removal refresh were verified on-device.
 
@@ -58,7 +60,7 @@ A **surface** is a place where Somn can render a page:
 
 Page state should be independent from display IDs. Android display IDs are runtime details and may change.
 
-On a single-screen device, only the primary surface exists. On a dual-screen device, the secondary surface may be configured as:
+On a single-screen device, only the primary surface exists. Future dual-screen configuration may support:
 
 - **Companion page:** Pin Apps, Search, system information, or another page beside the primary workspace.
 - **Redundant Home:** Render the Home page on both displays.
@@ -132,8 +134,8 @@ Important requirements:
 - [x] Determine what owns display 4 when Somn is the selected default launcher: Thor explicitly pins Launcher3's secondary home despite Somn's valid candidate; Somn therefore uses a standard activity workspace above it.
 - [x] Implement a real Somn `SECONDARY_HOME` activity with shared launcher session state.
 - [x] Retire the Presentation path whenever Somn owns primary Home; use native secondary Home where supported and an explicit activity workspace on Thor, preserving Presentation only for ordinary app mode.
-- [x] Make hiding or losing the secondary surface force logical focus to primary.
-- [x] Define initial show/hide/focus behavior: show preserves focus; hide/dismiss/loss returns focus to primary; Y/F changes logical focus only while the secondary is visible.
+- [x] Make an OFF, unavailable, or absent secondary surface force logical focus to primary.
+- [x] Keep physical state separate from logical focus: Y/F changes focus only while the secondary display is ON and a Somn surface is present.
 - [x] Route ordinary launcher-icon starts by runtime launch display, with a transparent entry activity and no launcher-default changes.
 - [x] Centralize Back policy: nested surfaces return Home; primary Home and both secondary roots consume Back; ordinary non-default app mode may exit at its Home root.
 - [x] Distinguish controller-B/Escape semantic Back from Android host Back: semantic Back follows Somn logical focus, while dispatch-key `KEYCODE_BACK`, dispatcher, and predictive Back follow and focus the eligible physical host surface.
@@ -142,14 +144,14 @@ Important requirements:
 - [x] Derive secondary physical usability through one coordinator: generic devices use public `Display.state`; recognized AYN Thor devices additionally observe read-only `dual_screen_display_mode` because logical display state does not reliably expose physical blanking.
 - [x] Stabilize lifecycle ownership: identity-token host registration survives overlapping recreation, native precedence retires all same-display explicit instances, stale unregister/dismiss callbacks cannot clear replacements, and native loss records deferred restoration.
 - [x] Centralize secondary topology/listener lifetime in the process coordinator and keep runtime display IDs out of persisted/user state.
-- [x] Restore ordinary-app Presentation fallback on safe focused ACTIVE OFF/UNAVAILABLE→ON transitions without covering an external task.
+- [x] Restore ordinary-app Presentation fallback on safe focused OFF/UNAVAILABLE→ON transitions without covering an external task.
 - [x] Recompute primary Home/app-fallback Back role from the latest intent and current default-Home resolution instead of latching it.
 - [ ] Test launching several real applications on display 0 and display 4.
 - [ ] Record applications that reject, ignore, or behave poorly on a secondary display.
 - [ ] Keep the secondary launcher surface visible when launching onto primary, if Android permits it safely.
 - [ ] Dismiss or replace the secondary launcher surface when launching an application onto secondary.
 - [ ] Test screen sleep/wake, lower-screen enable/disable, and process recreation.
-- [ ] Manually verify lower-panel OFF→ON restoration preserves secondary page/selection and requested mode without stealing logical focus. Somn observes power state only; it does not control panel power.
+- [x] Manually verify lower-panel OFF→ON restoration preserves secondary page/selection without stealing logical focus. Somn observes power state only; it does not control panel power.
 - [x] Determine whether Launcher3 can be replaced as Thor secondary Home through normal APIs: no; framework resources force `com.android.launcher3`. Mjolnir routes ordinary display activities above it rather than removing it.
 - [ ] Decide whether Somn should offer an optional AccessibilityService for global chords or coexist with Thor Back Button Hero/Mjolnir. Keep it explicitly opt-in.
 - [ ] Treat physical Home interception as optional future work; the containment pass intentionally adds no AccessibilityService, global Home interception, watchdog, or default-changing behavior.
@@ -242,7 +244,7 @@ Important requirements:
 - [x] Replace ad-hoc package refresh with a process-scoped `LauncherApps.Callback`, debounced generation authority, and retryable discovery.
 - [x] Add unit tests for semantic input normalization/deduplication, touch/controller continuation, selection, page navigation, and focus invariants.
 - [ ] Add targeted device tests for display assignment and task isolation where practical.
-- [ ] Keep diagnostics and structured logging available in development builds.
+- [x] Keep Diagnostics available only from Settings in debuggable builds; retain structured logging.
 - [ ] Avoid new Gradle modules until code size or dependency boundaries provide a concrete reason.
 
 ## Near-term design questions

@@ -1,6 +1,7 @@
 package com.voidalone.somnlauncher
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.view.Display
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,14 @@ class HostTaskPolicyTest {
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             diagnosticsLaunchFlags()
         )
+    }
+
+    @Test
+    fun diagnosticsAvailabilityFollowsOnlyTheDebuggableFlag() {
+        assertTrue(isDiagnosticsAvailable(ApplicationInfo.FLAG_DEBUGGABLE))
+        assertTrue(isDiagnosticsAvailable(ApplicationInfo.FLAG_DEBUGGABLE or ApplicationInfo.FLAG_ALLOW_BACKUP))
+        assertFalse(isDiagnosticsAvailable(0))
+        assertFalse(isDiagnosticsAvailable(ApplicationInfo.FLAG_ALLOW_BACKUP))
     }
 
     @Test

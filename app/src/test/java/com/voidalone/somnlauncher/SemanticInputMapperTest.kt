@@ -168,7 +168,22 @@ class SemanticInputMapperTest {
     }
 
     @Test
-    fun currentMappingsRemainUnchanged() {
+    fun xPStartAndTAreNormalizedButUnboundAndPassThrough() {
+        val mapper = SemanticInputMapper()
+        listOf(
+            InputControl.BUTTON_X,
+            InputControl.KEY_P,
+            InputControl.BUTTON_START,
+            InputControl.KEY_T
+        ).forEach { control ->
+            assertNull(LauncherCommandBindings().command(control))
+            assertFalse(mapper.process(input(control)).consume)
+            assertFalse(mapper.process(input(control, phase = InputPhase.UP)).consume)
+        }
+    }
+
+    @Test
+    fun currentMappingsPreserveAllRemainingBindings() {
         val expected = mapOf(
             InputControl.DPAD_UP to LauncherCommand.UP,
             InputControl.KEY_W to LauncherCommand.UP,
@@ -191,11 +206,11 @@ class SemanticInputMapperTest {
             InputControl.ESCAPE to LauncherCommand.BACK,
             InputControl.BUTTON_Y to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
             InputControl.KEY_F to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
-            InputControl.BUTTON_X to LauncherCommand.TOGGLE_SECONDARY,
-            InputControl.KEY_P to LauncherCommand.TOGGLE_SECONDARY,
+            InputControl.BUTTON_X to null,
+            InputControl.KEY_P to null,
             InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS,
-            InputControl.BUTTON_START to LauncherCommand.OPEN_DIAGNOSTICS,
-            InputControl.KEY_T to LauncherCommand.OPEN_DIAGNOSTICS
+            InputControl.BUTTON_START to null,
+            InputControl.KEY_T to null
         )
         val bindings = LauncherCommandBindings()
 

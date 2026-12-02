@@ -61,12 +61,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
                     onPageChange = { state.touchPage(LauncherSurface.SECONDARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
-                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
-                    onToggleSecondary = { handleCommand(LauncherCommand.TOGGLE_SECONDARY) },
-                    onDiagnostics = { handleCommand(LauncherCommand.OPEN_DIAGNOSTICS) },
-                    onReactivateSecondary = {
-                        state.touchReactivateSecondary()
-                    }
+                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                 )
             }
         }
@@ -171,7 +166,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
             "SomnLauncher",
             "event=$event role=$secondaryRole displayId=${display?.displayId ?: -1} " +
                 "action=${intent.action} categories=${intent.categories} flags=0x${intent.flags.toString(16)} " +
-                "powerState=${state.secondaryDisplayPowerState} requested=${state.requestedSecondaryBehavior} effective=${state.effectiveSecondaryBehavior}"
+                "powerState=${state.secondaryDisplayPowerState} surfacePresent=${state.secondarySurfacePresent}"
         )
     }
 

@@ -88,11 +88,11 @@ class SecondaryCoordinatorPolicyTest {
         val thorOff = applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 1)
         val thorOn = applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 2)
 
-        assertTrue(shouldRestoreSecondaryOnPowerTransition(genericOff, genericOn, SecondaryBehavior.ACTIVE, true, true, false))
-        assertTrue(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, SecondaryBehavior.ACTIVE, true, true, false))
-        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, SecondaryBehavior.ACTIVE, true, false, false))
-        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, SecondaryBehavior.IDLE, true, true, false))
-        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, SecondaryBehavior.ACTIVE, true, true, true))
+        assertTrue(shouldRestoreSecondaryOnPowerTransition(genericOff, genericOn, true, true, false))
+        assertTrue(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, true, true, false))
+        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, true, false, false))
+        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, false, true, false))
+        assertFalse(shouldRestoreSecondaryOnPowerTransition(thorOff, thorOn, true, true, true))
     }
 
     @Test

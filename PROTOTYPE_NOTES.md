@@ -1,6 +1,6 @@
 # Prototype notes
 
-Package IDs shown in dated sections before the permanent identity migration are legacy implementation descriptions or captured observations, not current commands or component names.
+Package IDs shown in dated sections before the permanent identity migration are legacy implementation descriptions or captured observations, not current commands or component names. Likewise, dated control/model descriptions are historical when a later section explicitly supersedes them.
 
 ## Display and input diagnostics probe
 
@@ -99,7 +99,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Display-targeted app launches remain `LauncherApps.startMainActivity` + `ActivityOptions.launchDisplayId` with no unconditional `MULTIPLE_TASK`. Shared logic removes a fallback Presentation before secondary launch; native secondary Home needs no overlay removal.
 - `KEYCODE_BUTTON_SELECT` now maps to semantic `CONTEXT_COMMANDS`, never confirm. A real context panel remains deferred.
 
-### Current controls
+### Historical controls at this pass (superseded)
 
 - L1/R1 or `[`/`]`: previous/next page; D-pad/WASD: selection/navigation; A/center/Enter/Space: confirm.
 - Y/F: switch logical focus only while secondary is ACTIVE and present.
@@ -182,6 +182,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 ## Observed secondary display power state
 
+- Historical implementation record: the physical power observations remain valid, but the requested/effective ACTIVE/IDLE model and X behavior described in this section were removed by the shell control cleanup below.
 - Added `SecondaryDisplayPowerState` (`UNAVAILABLE`, `OFF`, `ON`). Public `Display.state` remains the generic classifier, accepting only `STATE_ON` as interactive. The initial assumption that this alone represented Thor physical blanking was incorrect: Thor may retain an enabled logical display while the panel is dark.
 - `requestedSecondaryBehavior` is the sole mutable ACTIVE/IDLE preference. `effectiveSecondaryBehavior`, `secondaryDisplayUsable`, `secondaryInteractive`, and `secondaryLaunchEligible` are derived. OFF therefore produces effective IDLE without overwriting requested ACTIVE or page/selection state.
 - Superseded lifecycle detail: Main formerly owned display-listener refreshes. Pass 1 below moves that lifetime and state publication into the process coordinator; Main now only subscribes to transitions. The OFF identity, suppression, focused restoration, and non-destruction behavior remains current.
@@ -222,6 +223,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 ## Pass 2 input, touch, and catalog stabilization (2026-12-02)
 
+- Historical input checkpoint: “unchanged mappings” and IDLE references below describe this pass before the later shell control cleanup.
 - Split raw Android key decoding into normalized control identities and fixed command bindings. Each Activity/Presentation input host owns its mutable duplicate history. Bound key-up events remain consumed, only directional commands repeat, and only same-device Thor A/center and B/back pairs deduplicate; unknown device IDs and keyboard aliases do not conflate. Joystick hat motion still passes to Android for D-pad synthesis. Current mappings are unchanged; persistence and a rebinding UI remain deferred.
 - Added `LauncherState` touch intent entry points for select, direct page change, activation, and secondary reactivation. Eligible touches transfer logical focus before acting, while IDLE/OFF/unavailable secondary touches transactionally reject focus, page, selection, and activation changes. Controller navigation therefore continues from the touched surface/page/selection.
 - `LauncherSession` now owns a process-lifetime current-user `LauncherApps.Callback`. Added/removed/changed/available/unavailable bursts debounce while idle and immediately invalidate an active catalog generation; superseded results cannot publish and roll directly into one coalesced follow-up. Successful refreshes preserve each surface's application selection by `ComponentName` when possible and clamp when an item disappears. Known-good lists remain visible and launchable through refresh/failure. Somn remains excluded.
@@ -241,3 +243,18 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - After validation and explicit user approval, `com.example.somnlauncher` and `com.example.somnlauncher.test` were removed. The new package remained the resolved default HOME with one primary and one native secondary task; `dual_screen_display_mode` remained unchanged at `0`.
 - Removing the legacy packages triggered the new process-scoped package callback and refreshed the launchable catalog from 59 entries to 58, providing live validation of package-removal refresh.
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` and `git diff --check` passed. Packaged manifests confirm target ID `com.voidalone.somnlauncher`, test ID `com.voidalone.somnlauncher.test`, runner target, fully resolved components, application-derived affinities, and the AndroidX Startup authority.
+
+## Shell control cleanup (2026-12-02)
+
+- Removed the temporary manual `SecondaryBehaviorPolicy`/`SecondaryBehavior` ACTIVE/IDLE model and idle-only secondary screen. Secondary eligibility is now derived from physical `UNAVAILABLE`/`OFF`/`ON` state plus actual Somn surface presence; logical controller focus remains `PRIMARY`/`SECONDARY`. OFF, unavailable, or absent surfaces force focus to primary without clearing secondary page or selection state.
+- X/P and Start/T remain normalized so future binding work can identify them, but they are unbound and pass through in launcher hosts. The Diagnostics probe also no longer assigns actions or hints to those controls; its on-screen buttons remain usable.
+- Diagnostics is exposed only as a Settings action when `ApplicationInfo.FLAG_DEBUGGABLE` is set. Release Settings has one action, and `openDiagnostics()` independently rejects non-debuggable launches. The component remains non-exported.
+- Existing native/explicit/Presentation host ownership, delayed workspace checks, safe focused OFF/UNAVAILABLE→ON restoration, task isolation, and Back policy were preserved. No polling, Argosy watchdog, Accessibility service, or whole-shell Home reclaim was added.
+
+### Verification and limitations
+
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest` passed. Unit coverage verifies physical-state/focus invariants, Settings action counts by diagnostics availability, debuggable-flag detection, and X/P/Start/T pass-through.
+- The debug APK installed successfully on Thor `74e327cc`. Somn remained/restored as the resolved default HOME, `dual_screen_display_mode` finished at `0`, and activity inspection showed one visible primary Home task on display 0 plus one visible explicit workspace task on display 4. Captures showed `PRIMARY • FOCUSED`, `SECONDARY ○ READY`, and no ACTIVE/IDLE UI.
+- `:app:connectedDebugAndroidTest` passed on the Thor, including secondary display assignment and Diagnostics task isolation. The Gradle connected-test task then uninstalled both test and target packages during cleanup, which removed Somn as a HOME candidate and exposed the prior Argosy preference. Somn was reinstalled and the previously approved default-HOME choice was explicitly restored; future on-device runs must avoid that auto-uninstalling task or perform the same restoration afterward.
+- Injected X/P/Start/T events produced no Somn command, behavior toggle, or Diagnostics launch. Display-targeted touch confirmed the debug Settings page contains `OPEN APPLICATIONS` and `OPEN DIAGNOSTICS`.
+- Repeated physical lower-panel OFF→ON cycles produced OEM mode `0→1→0` and derived state `ON→OFF→ON`. The existing display-4 workspace remained registered, returned visibly with its Applications state preserved, and logical focus remained primary. Somn did not write the OEM mode.

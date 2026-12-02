@@ -53,15 +53,8 @@ fun LauncherScreen(
     onActivate: () -> Unit,
     onPageChange: (PageId) -> Unit,
     onRetryDiscovery: () -> Unit,
-    onToggleFocus: () -> Unit,
-    onToggleSecondary: () -> Unit,
-    onDiagnostics: () -> Unit,
-    onReactivateSecondary: () -> Unit
+    onToggleFocus: () -> Unit
 ) {
-    if (surface == LauncherSurface.SECONDARY && state.effectiveSecondaryBehavior == SecondaryBehavior.IDLE) {
-        SecondaryIdleScreen(state, onReactivateSecondary)
-        return
-    }
     val page = state.page(surface)
     val active = state.logicalFocus == surface
     Column(Modifier.fillMaxSize().background(Ink).padding(12.dp)) {
@@ -114,16 +107,14 @@ fun LauncherScreen(
                     onSelect,
                     onActivate,
                     onRetryDiscovery,
-                    onToggleFocus,
-                    onToggleSecondary,
-                    onDiagnostics
+                    onToggleFocus
                 )
                 PageId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivate)
             }
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            "L1/R1 [/] PAGE   ↑↓ SELECT   A CONFIRM   Y FOCUS   X ACTIVE/IDLE",
+            "L1/R1 [/] PAGE   ↑↓ SELECT   A CONFIRM   Y/F FOCUS",
             modifier = Modifier.fillMaxWidth().background(Panel2).padding(6.dp),
             color = Muted,
             fontFamily = FontFamily.Monospace,
@@ -155,8 +146,6 @@ private fun HomePage(state: LauncherState, surface: LauncherSurface, onSelectAnd
                 InfoLine("APPLICATIONS", state.apps.size.toString())
                 InfoLine("SECONDARY DISPLAY", secondaryDisplayLabel(state))
                 InfoLine("SECONDARY SURFACE", secondarySurfaceLabel(state))
-                InfoLine("SECONDARY REQUESTED", state.requestedSecondaryBehavior.name)
-                InfoLine("SECONDARY EFFECTIVE", state.effectiveSecondaryBehavior.name)
             }
         }
         val shortcuts: @Composable () -> Unit = {
@@ -186,9 +175,7 @@ private fun ApplicationsPage(
     onSelect: (Int) -> Unit,
     onActivate: () -> Unit,
     onRetryDiscovery: () -> Unit,
-    onToggleFocus: () -> Unit,
-    onToggleSecondary: () -> Unit,
-    onDiagnostics: () -> Unit
+    onToggleFocus: () -> Unit
 ) {
     val selected = state.selection(surface)
     val listState = rememberLazyListState()
@@ -238,7 +225,7 @@ private fun ApplicationsPage(
         }
         if (showSidePane) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             list(Modifier.weight(1.6f).fillMaxHeight())
-            SelectionPane(state, surface, Modifier.weight(1f).fillMaxHeight(), onActivate, onToggleFocus, onToggleSecondary, onDiagnostics)
+            SelectionPane(state, surface, Modifier.weight(1f).fillMaxHeight(), onActivate, onToggleFocus)
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             list(Modifier.weight(1f).fillMaxWidth())
             CompactSelectionBar(state, surface, onActivate)
@@ -247,7 +234,7 @@ private fun ApplicationsPage(
 }
 
 @Composable
-private fun SelectionPane(state: LauncherState, surface: LauncherSurface, modifier: Modifier, onActivate: () -> Unit, onToggleFocus: () -> Unit, onToggleSecondary: () -> Unit, onDiagnostics: () -> Unit) {
+private fun SelectionPane(state: LauncherState, surface: LauncherSurface, modifier: Modifier, onActivate: () -> Unit, onToggleFocus: () -> Unit) {
     val app = state.selectedApp(surface)
     Column(modifier.border(1.dp, Border).background(Panel).padding(10.dp)) {
         Text("SELECTION", color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
@@ -257,17 +244,6 @@ private fun SelectionPane(state: LauncherState, surface: LauncherSurface, modifi
         Spacer(Modifier.weight(1f))
         ActionLine("OPEN", "A / ENTER", app != null, onActivate)
         ActionLine("LOGICAL FOCUS", "Y / F", true, onToggleFocus)
-        ActionLine(
-            when {
-                state.secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF -> "SECONDARY DISPLAY OFF"
-                state.requestedSecondaryBehavior == SecondaryBehavior.ACTIVE -> "SET SECONDARY IDLE"
-                else -> "ACTIVATE SECONDARY"
-            },
-            "X / P",
-            state.secondaryDisplayUsable,
-            onToggleSecondary
-        )
-        ActionLine("DIAGNOSTICS", "START / T", true, onDiagnostics)
     }
 }
 
@@ -297,9 +273,6 @@ private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelec
                 InfoLine("LOGICAL FOCUS", state.logicalFocus.name)
                 InfoLine("SECONDARY DISPLAY", secondaryDisplayLabel(state))
                 InfoLine("SECONDARY SURFACE", secondarySurfaceLabel(state))
-                InfoLine("SECONDARY REQUESTED", state.requestedSecondaryBehavior.name)
-                InfoLine("SECONDARY EFFECTIVE", state.effectiveSecondaryBehavior.name)
-                InfoLine("SECONDARY POLICY", state.secondaryPolicy.name)
                 InfoLine("PRIMARY PAGE", state.page(LauncherSurface.PRIMARY).title)
                 InfoLine("SECONDARY PAGE", state.page(LauncherSurface.SECONDARY).title)
                 Spacer(Modifier.height(10.dp))
@@ -311,18 +284,9 @@ private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelec
                 Text("ACTIONS", color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 SelectableAction(0, selected, "OPEN APPLICATIONS", "Switch this surface", onSelectAndActivate)
-                SelectableAction(
-                    1,
-                    selected,
-                    when {
-                        state.secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF -> "SECONDARY DISPLAY OFF"
-                        state.requestedSecondaryBehavior == SecondaryBehavior.ACTIVE -> "SET SECONDARY IDLE"
-                        else -> "ACTIVATE SECONDARY"
-                    },
-                    "Requested mode is preserved while the panel is off",
-                    onSelectAndActivate
-                )
-                SelectableAction(2, selected, "OPEN DIAGNOSTICS", "Display and input probe", onSelectAndActivate)
+                if (state.diagnosticsAvailable) {
+                    SelectableAction(1, selected, "OPEN DIAGNOSTICS", "Display and input probe", onSelectAndActivate)
+                }
             }
         }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -331,47 +295,6 @@ private fun SettingsPage(state: LauncherState, surface: LauncherSurface, onSelec
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             statusPanel()
             actions()
-        }
-    }
-}
-
-@Composable
-private fun SecondaryIdleScreen(state: LauncherState, onReactivate: () -> Unit) {
-    val clock by produceState(initialValue = formatTime()) {
-        while (true) {
-            value = formatTime()
-            delay(30_000)
-        }
-    }
-    Box(
-        Modifier.fillMaxSize().background(Ink).clickable(onClick = onReactivate).padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier.fillMaxWidth().border(1.dp, Border).background(Panel).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("SOMN // SECONDARY WORKSPACE", color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(18.dp))
-            Text(clock, color = Mint, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 44.sp)
-            Text(SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()).format(Date()), color = Muted, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.height(18.dp))
-            Text(
-                if (state.secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) "DISPLAY OFF (OBSERVED)" else "IDLE",
-                color = Amber,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-            Text("${secondaryDisplayLabel(state)} • ${secondarySurfaceLabel(state)}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            Text("Requested ${state.requestedSecondaryBehavior.name} • Effective ${state.effectiveSecondaryBehavior.name}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-            Text(
-                if (state.secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) "Somn observes panel state; it does not control panel power"
-                else "Touch anywhere or press X / P to reactivate",
-                color = Color.White,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 10.dp)
-            )
         }
     }
 }

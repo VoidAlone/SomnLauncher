@@ -3,6 +3,7 @@ package com.voidalone.somnlauncher
 import android.app.ActivityOptions
 import android.app.Application
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
@@ -17,7 +18,9 @@ private const val LAUNCHER_TAG = "SomnLauncher"
 
 /** Process-scoped owner for launcher data and operations shared by both Home activities. */
 class LauncherSession(private val application: Application) {
-    val state = LauncherState()
+    val state = LauncherState(
+        diagnosticsAvailable = isDiagnosticsAvailable(application.applicationInfo.flags)
+    )
     val displayManager: DisplayManager = application.getSystemService(DisplayManager::class.java)
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -171,9 +174,7 @@ class LauncherSession(private val application: Application) {
                 hostRole
             )
             LauncherCommand.TOGGLE_LOGICAL_FOCUS -> state.toggleLogicalFocus()
-            LauncherCommand.TOGGLE_SECONDARY -> state.toggleSecondaryBehavior()
             LauncherCommand.CONTEXT_COMMANDS -> state.updateStatus("Context / Commands is reserved; panel UI is pending")
-            LauncherCommand.OPEN_DIAGNOSTICS -> openDiagnostics()
         }
     }
 
@@ -230,7 +231,7 @@ class LauncherSession(private val application: Application) {
             return
         }
         if (secondaryDisplayCoordinator.hasActivity(SecondaryActivityRole.NATIVE_SECONDARY_HOME, displayId)) {
-            state.updateStatus("Native secondary Home is active")
+            state.updateStatus("Native secondary Home is present")
             Log.i(LAUNCHER_TAG, "event=secondary_workspace_skipped reason=native_home_present source=$reason displayId=$displayId")
             return
         }
@@ -255,8 +256,7 @@ class LauncherSession(private val application: Application) {
             }
             PageId.SETTINGS -> when (state.selection(surface)) {
                 0 -> state.setPage(surface, PageId.APPLICATIONS)
-                1 -> state.toggleSecondaryBehavior()
-                else -> openDiagnostics()
+                1 -> openDiagnostics()
             }
         }
     }
@@ -292,9 +292,9 @@ class LauncherSession(private val application: Application) {
             if (targetDisplayId != state.secondaryDisplayId || powerState != SecondaryDisplayPowerState.ON || !state.secondaryLaunchEligible) {
                 state.updateStatus(
                     if (!state.secondaryDisplayUsable) "Secondary display is off"
-                    else "Secondary workspace is idle"
+                    else "Secondary workspace is not present"
                 )
-                Log.i(LAUNCHER_TAG, "event=app_launch_rejected surface=$surface displayId=$targetDisplayId powerState=$powerState requested=${state.requestedSecondaryBehavior}")
+                Log.i(LAUNCHER_TAG, "event=app_launch_rejected surface=$surface displayId=$targetDisplayId powerState=$powerState surfacePresent=${state.secondarySurfacePresent}")
                 return
             }
         }
@@ -310,14 +310,23 @@ class LauncherSession(private val application: Application) {
         }
     }
 
-    fun openDiagnostics() {
+    fun openDiagnostics(): Boolean {
+        if (!state.diagnosticsAvailable) {
+            state.updateStatus("Diagnostics are unavailable in this build")
+            Log.w(LAUNCHER_TAG, "event=diagnostics_rejected reason=not_debuggable")
+            return false
+        }
         val options = ActivityOptions.makeBasic().apply { setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY) }
         val intent = Intent(application, DiagnosticsActivity::class.java)
             .addFlags(diagnosticsLaunchFlags())
         application.startActivity(intent, options.toBundle())
         Log.i(LAUNCHER_TAG, "event=diagnostics_requested displayId=${android.view.Display.DEFAULT_DISPLAY} flags=0x${diagnosticsLaunchFlags().toString(16)}")
+        return true
     }
 }
+
+fun isDiagnosticsAvailable(applicationFlags: Int): Boolean =
+    applicationFlags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
 fun diagnosticsLaunchFlags(): Int =
     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

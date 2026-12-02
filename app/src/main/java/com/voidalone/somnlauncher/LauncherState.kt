@@ -16,11 +16,6 @@ data class LauncherApp(
 
 enum class LauncherSurface { PRIMARY, SECONDARY }
 
-/** The current POC policy is deliberately separate from page state so more policies can follow. */
-enum class SecondaryBehaviorPolicy { ACTIVE_IDLE }
-
-enum class SecondaryBehavior { ACTIVE, IDLE }
-
 enum class SecondaryDisplayPowerState { UNAVAILABLE, OFF, ON }
 
 /** Only Android's fully ON state is interactive; every other reported state is conservative OFF. */
@@ -74,10 +69,12 @@ data class SurfaceState(
 enum class LauncherCommand {
     UP, DOWN, LEFT, RIGHT, CONFIRM, BACK,
     PREVIOUS_PAGE, NEXT_PAGE,
-    TOGGLE_LOGICAL_FOCUS, TOGGLE_SECONDARY, CONTEXT_COMMANDS, OPEN_DIAGNOSTICS
+    TOGGLE_LOGICAL_FOCUS, CONTEXT_COMMANDS
 }
 
-class LauncherState {
+class LauncherState(
+    val diagnosticsAvailable: Boolean = false
+) {
     var apps by mutableStateOf<List<LauncherApp>>(emptyList())
         private set
     var loading by mutableStateOf(true)
@@ -96,9 +93,6 @@ class LauncherState {
         private set
     var secondaryTopology by mutableStateOf(SecondaryTopologySummary())
         private set
-    val secondaryPolicy = SecondaryBehaviorPolicy.ACTIVE_IDLE
-    var requestedSecondaryBehavior by mutableStateOf(SecondaryBehavior.ACTIVE)
-        private set
 
     val secondaryDisplayId: Int? get() = secondaryTopology.candidateDisplayId
     val secondaryDisplayPowerState: SecondaryDisplayPowerState get() = secondaryTopology.candidatePowerState
@@ -112,14 +106,13 @@ class LauncherState {
     val secondaryDisplayUsable: Boolean
         get() = secondaryDisplayId != null && secondaryDisplayPowerState == SecondaryDisplayPowerState.ON
 
-    val effectiveSecondaryBehavior: SecondaryBehavior
-        get() = if (secondaryDisplayUsable) requestedSecondaryBehavior else SecondaryBehavior.IDLE
-
     val secondaryInteractive: Boolean
-        get() = effectiveSecondaryBehavior == SecondaryBehavior.ACTIVE
+        get() = secondaryDisplayUsable && secondarySurfacePresent
 
     val secondaryLaunchEligible: Boolean
-        get() = secondaryDisplayUsable && effectiveSecondaryBehavior == SecondaryBehavior.ACTIVE
+        get() = secondaryInteractive
+    val settingsActionCount: Int
+        get() = if (diagnosticsAvailable) 2 else 1
     val canRetryDiscovery: Boolean
         get() = apps.isEmpty() && error != null && !loading
 
@@ -171,36 +164,6 @@ class LauncherState {
         primaryDisplayId = displayId
     }
 
-    fun updateSecondaryBehavior(behavior: SecondaryBehavior) {
-        requestedSecondaryBehavior = behavior
-        if (behavior == SecondaryBehavior.IDLE && logicalFocus == LauncherSurface.SECONDARY) {
-            logicalFocus = LauncherSurface.PRIMARY
-        }
-        status = "Secondary requested behavior: ${behavior.name}"
-    }
-
-    fun requestSecondaryActive() {
-        when (secondaryDisplayPowerState) {
-            SecondaryDisplayPowerState.UNAVAILABLE -> status = "No secondary display is available"
-            SecondaryDisplayPowerState.OFF -> status = "Secondary display is off"
-            SecondaryDisplayPowerState.ON -> updateSecondaryBehavior(SecondaryBehavior.ACTIVE)
-        }
-    }
-
-    fun toggleSecondaryBehavior() {
-        if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) {
-            status = "No secondary display is available"
-            return
-        }
-        if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) {
-            status = "Secondary display is off"
-            return
-        }
-        updateSecondaryBehavior(
-            if (requestedSecondaryBehavior == SecondaryBehavior.ACTIVE) SecondaryBehavior.IDLE else SecondaryBehavior.ACTIVE
-        )
-    }
-
     fun updateStatus(message: String) {
         status = message
     }
@@ -213,10 +176,6 @@ class LauncherState {
             }
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) {
                 status = "Secondary display is off"
-                return
-            }
-            if (effectiveSecondaryBehavior == SecondaryBehavior.IDLE) {
-                status = "Secondary workspace is idle"
                 return
             }
             if (!secondarySurfacePresent) {
@@ -245,16 +204,10 @@ class LauncherState {
         return activateForTouch(surface)
     }
 
-    fun touchReactivateSecondary() {
-        requestSecondaryActive()
-        activate(LauncherSurface.SECONDARY)
-    }
-
     fun toggleLogicalFocus() {
         if (logicalFocus == LauncherSurface.PRIMARY) {
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) status = "No secondary display is available"
             else if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) status = "Secondary display is off"
-            else if (effectiveSecondaryBehavior == SecondaryBehavior.IDLE) status = "Secondary workspace is idle"
             else if (!secondarySurfacePresent) status = "Secondary workspace is not present"
             else logicalFocus = LauncherSurface.SECONDARY
         } else {
@@ -283,7 +236,7 @@ class LauncherState {
         val maximum = when (current.page) {
             PageId.HOME -> 1
             PageId.APPLICATIONS -> apps.lastIndex
-            PageId.SETTINGS -> 2
+            PageId.SETTINGS -> settingsActionCount - 1
         }
         if (maximum < 0) return
         val safe = index.coerceIn(0, maximum)
@@ -357,7 +310,7 @@ class LauncherState {
     }
 
     private fun enforceSecondaryFocusInvariant() {
-        if ((!secondarySurfacePresent || !secondaryInteractive) && logicalFocus == LauncherSurface.SECONDARY) {
+        if (!secondaryInteractive && logicalFocus == LauncherSurface.SECONDARY) {
             logicalFocus = LauncherSurface.PRIMARY
         }
     }

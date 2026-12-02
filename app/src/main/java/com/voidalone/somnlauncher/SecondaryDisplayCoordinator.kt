@@ -166,13 +166,11 @@ class SecondaryHostRegistry {
 fun shouldRestoreSecondaryOnPowerTransition(
     previous: SecondaryDisplayPowerState,
     current: SecondaryDisplayPowerState,
-    requestedBehavior: SecondaryBehavior,
     mainStarted: Boolean,
     mainFocused: Boolean,
     surfacePresent: Boolean
 ): Boolean = previous != SecondaryDisplayPowerState.ON &&
     current == SecondaryDisplayPowerState.ON &&
-    requestedBehavior == SecondaryBehavior.ACTIVE &&
     mainStarted && mainFocused && !surfacePresent
 
 fun shouldClearPresentation(current: Any?, dismissed: Any?): Boolean = current === dismissed

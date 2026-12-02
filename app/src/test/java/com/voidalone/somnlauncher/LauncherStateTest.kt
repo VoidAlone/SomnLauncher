@@ -31,16 +31,8 @@ class LauncherStateTest {
     }
 
     @Test
-    fun secondaryTouchWhileIdleOrOffCannotTakeLogicalFocus() {
-        val idle = activeSecondaryState()
-        val idlePage = idle.page(LauncherSurface.SECONDARY)
-        idle.updateSecondaryBehavior(SecondaryBehavior.IDLE)
-        assertFalse(idle.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS))
-        assertEquals(LauncherSurface.PRIMARY, idle.logicalFocus)
-        assertEquals(idlePage, idle.page(LauncherSurface.SECONDARY))
-        assertFalse(idle.touchActivate(LauncherSurface.SECONDARY))
-
-        val off = activeSecondaryState()
+    fun secondaryTouchWhileOffUnavailableOrMissingSurfaceCannotAct() {
+        val off = activeSecondaryState(diagnosticsAvailable = true)
         off.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
         off.select(LauncherSurface.SECONDARY, 1)
         val offSelection = off.selection(LauncherSurface.SECONDARY)
@@ -55,18 +47,22 @@ class LauncherStateTest {
         unavailable.updateDisplays(null)
         assertFalse(unavailable.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS))
         assertEquals(unavailablePage, unavailable.page(LauncherSurface.SECONDARY))
+
+        val missingSurface = LauncherState().apply { updateDisplays(4) }
+        assertFalse(missingSurface.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS))
+        assertEquals(LauncherSurface.PRIMARY, missingSurface.logicalFocus)
     }
 
     @Test
     fun controllerNavigationContinuesFromTouchedSurfaceSelection() {
-        val state = activeSecondaryState()
+        val state = activeSecondaryState(diagnosticsAvailable = true)
         state.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
-        state.touchSelect(LauncherSurface.SECONDARY, 1)
+        state.touchSelect(LauncherSurface.SECONDARY, 0)
 
         state.navigate(LauncherCommand.DOWN)
 
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
-        assertEquals(2, state.selection(LauncherSurface.SECONDARY))
+        assertEquals(1, state.selection(LauncherSurface.SECONDARY))
     }
 
     @Test
@@ -155,21 +151,21 @@ class LauncherStateTest {
     }
 
     @Test
-    fun idleOrLosingSecondaryReturnsFocusToPrimary() {
+    fun losingSecondaryPowerOrSurfaceReturnsFocusToPrimary() {
         val state = LauncherState()
         state.updateDisplays(4)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
         state.activate(LauncherSurface.SECONDARY)
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
 
-        state.updateSecondaryBehavior(SecondaryBehavior.IDLE)
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
         state.activate(LauncherSurface.SECONDARY)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
 
-        state.updateSecondaryBehavior(SecondaryBehavior.ACTIVE)
+        state.updateDisplays(4, SecondaryDisplayPowerState.ON)
         state.activate(LauncherSurface.SECONDARY)
-        state.updateDisplays(null)
+        state.updateSecondaryActivity(false)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
     }
 
@@ -183,43 +179,41 @@ class LauncherStateTest {
     }
 
     @Test
-    fun yCannotFocusSecondaryWhileIdle() {
+    fun yRequiresAnOnDisplayAndPresentSecondarySurface() {
         val state = LauncherState()
         state.updateDisplays(4)
-        state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.updateSecondaryBehavior(SecondaryBehavior.IDLE)
 
         state.toggleLogicalFocus()
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
 
-        state.toggleSecondaryBehavior()
+        state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
         state.toggleLogicalFocus()
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
     }
 
     @Test
     fun pageLocalSelectionSurvivesPageChanges() {
-        val state = LauncherState()
+        val state = LauncherState(diagnosticsAvailable = true)
         state.select(LauncherSurface.PRIMARY, 1)
         state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.select(LauncherSurface.PRIMARY, 2)
+        state.select(LauncherSurface.PRIMARY, 1)
         state.setPage(LauncherSurface.PRIMARY, PageId.HOME)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
         state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        assertEquals(2, state.selection(LauncherSurface.PRIMARY))
+        assertEquals(1, state.selection(LauncherSurface.PRIMARY))
     }
 
     @Test
     fun primaryAndSecondaryPageStateRemainIndependent() {
-        val state = LauncherState()
+        val state = LauncherState(diagnosticsAvailable = true)
 
         state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.select(LauncherSurface.PRIMARY, 2)
+        state.select(LauncherSurface.PRIMARY, 1)
         state.setPage(LauncherSurface.SECONDARY, PageId.HOME)
         state.select(LauncherSurface.SECONDARY, 1)
 
         assertEquals(PageId.SETTINGS, state.page(LauncherSurface.PRIMARY))
-        assertEquals(2, state.selection(LauncherSurface.PRIMARY))
+        assertEquals(1, state.selection(LauncherSurface.PRIMARY))
         assertEquals(PageId.HOME, state.page(LauncherSurface.SECONDARY))
         assertEquals(1, state.selection(LauncherSurface.SECONDARY))
     }
@@ -369,7 +363,7 @@ class LauncherStateTest {
     fun androidSystemBackCannotFocusIneligibleSecondaryReceiver() {
         val state = activeSecondaryState()
         state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
-        state.updateSecondaryBehavior(SecondaryBehavior.IDLE)
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
 
         val result = state.handleBack(
             BackOrigin.ANDROID_SYSTEM,
@@ -412,25 +406,44 @@ class LauncherStateTest {
     }
 
     @Test
-    fun requestedActiveBecomesEffectivelyIdleWhileDisplayIsOff() {
-        val state = LauncherState()
+    fun offForcesPrimaryAndBlocksLaunchWhilePreservingSecondaryState() {
+        val state = LauncherState(diagnosticsAvailable = true)
         state.updateDisplays(4, SecondaryDisplayPowerState.ON)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
         state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.select(LauncherSurface.SECONDARY, 1)
         state.activate(LauncherSurface.SECONDARY)
 
         state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
 
-        assertEquals(SecondaryBehavior.ACTIVE, state.requestedSecondaryBehavior)
-        assertEquals(SecondaryBehavior.IDLE, state.effectiveSecondaryBehavior)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
         assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(1, state.selection(LauncherSurface.SECONDARY))
         assertFalse(state.secondaryDisplayUsable)
+        assertFalse(state.secondaryInteractive)
         assertFalse(state.secondaryLaunchEligible)
     }
 
     @Test
-    fun displayReturningOnRestoresRequestedActiveWithoutStealingFocus() {
+    fun unavailableForcesPrimaryAndBlocksLaunchWhilePreservingSecondaryState() {
+        val state = LauncherState(diagnosticsAvailable = true)
+        state.updateDisplays(4)
+        state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
+        state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.select(LauncherSurface.SECONDARY, 1)
+        state.activate(LauncherSurface.SECONDARY)
+
+        state.updateDisplays(null)
+
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(1, state.selection(LauncherSurface.SECONDARY))
+        assertFalse(state.secondaryInteractive)
+        assertFalse(state.secondaryLaunchEligible)
+    }
+
+    @Test
+    fun displayReturningOnRestoresEligibilityWithoutStealingFocus() {
         val state = LauncherState()
         state.updateDisplays(4, SecondaryDisplayPowerState.ON)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
@@ -439,32 +452,32 @@ class LauncherStateTest {
 
         state.updateDisplays(4, SecondaryDisplayPowerState.ON)
 
-        assertEquals(SecondaryBehavior.ACTIVE, state.requestedSecondaryBehavior)
-        assertEquals(SecondaryBehavior.ACTIVE, state.effectiveSecondaryBehavior)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+        assertTrue(state.secondaryInteractive)
         assertTrue(state.secondaryLaunchEligible)
     }
 
     @Test
-    fun requestedIdleRemainsIdleAcrossDisplayPowerCycle() {
+    fun onDisplayWithoutSurfaceRemainsIneligibleUntilSurfaceReturns() {
         val state = LauncherState()
         state.updateDisplays(4, SecondaryDisplayPowerState.ON)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.updateSecondaryBehavior(SecondaryBehavior.IDLE)
+        state.updateSecondaryActivity(false)
 
-        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
-        state.toggleSecondaryBehavior()
-        state.updateDisplays(4, SecondaryDisplayPowerState.ON)
-
-        assertEquals(SecondaryBehavior.IDLE, state.requestedSecondaryBehavior)
-        assertEquals(SecondaryBehavior.IDLE, state.effectiveSecondaryBehavior)
+        assertFalse(state.secondaryInteractive)
+        assertFalse(state.secondaryLaunchEligible)
         state.toggleLogicalFocus()
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertFalse(state.secondaryLaunchEligible)
+
+        state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
+
+        assertTrue(state.secondaryInteractive)
+        assertTrue(state.secondaryLaunchEligible)
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
     }
 
     @Test
-    fun thorModeOverrideTransitionsPreserveRequestAndDoNotRestoreFocus() {
+    fun thorModeTransitionsUsePhysicalStateAndDoNotRestoreFocus() {
         val state = LauncherState()
         state.updateDisplays(4, applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 0))
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
@@ -472,16 +485,31 @@ class LauncherStateTest {
 
         state.updateDisplays(4, applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 1))
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertEquals(SecondaryBehavior.ACTIVE, state.requestedSecondaryBehavior)
-        assertEquals(SecondaryBehavior.IDLE, state.effectiveSecondaryBehavior)
+        assertFalse(state.secondaryLaunchEligible)
 
         state.updateDisplays(4, applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 2))
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertEquals(SecondaryBehavior.ACTIVE, state.effectiveSecondaryBehavior)
+        assertTrue(state.secondaryLaunchEligible)
+    }
+
+    @Test
+    fun settingsActionCountAndSelectionMatchDiagnosticsAvailability() {
+        val release = LauncherState(diagnosticsAvailable = false)
+        release.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        release.select(LauncherSurface.PRIMARY, 1)
+        assertEquals(1, release.settingsActionCount)
+        assertEquals(0, release.selection(LauncherSurface.PRIMARY))
+
+        val debug = LauncherState(diagnosticsAvailable = true)
+        debug.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        debug.select(LauncherSurface.PRIMARY, 1)
+        assertEquals(2, debug.settingsActionCount)
+        assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
 }
 
-private fun activeSecondaryState(): LauncherState = LauncherState().apply {
+private fun activeSecondaryState(diagnosticsAvailable: Boolean = false): LauncherState =
+    LauncherState(diagnosticsAvailable).apply {
     updateDisplays(4)
     updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
 }

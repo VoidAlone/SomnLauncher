@@ -2,7 +2,8 @@
 
 ## Controller Intuition Mapping
 
-Just thinking things through idk
+Historical brainstorming retained for context. Current shell decision: Y changes logical
+primary/secondary focus; X/P and Start/T are reserved and intentionally unbound.
 
 ### Bumpers
 
@@ -22,13 +23,13 @@ Maybe chorded with another button to toggle recent activity or cycle through act
 
 ### Start
 
-glorified A button? idk
+Reserved; currently unbound.
 
 ### Face Buttons
 
-X swaps displays
+Historical idea: X swaps displays. X is currently reserved and unbound.
 
-Y for 
+Y swaps logical primary/secondary focus when the secondary surface is eligible.
 
 ### Dpad
 
@@ -36,7 +37,7 @@ Y for
 ## Actions
 
 ### Swap display focus
-### Activate/Deactive secondary screen?
+### Activate/Deactivate secondary screen? (historical idea; no manual ACTIVE/IDLE state)
 ### Swap pages
 ### Swap subpages
 ### Scroll lists

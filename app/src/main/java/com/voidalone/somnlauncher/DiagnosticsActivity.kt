@@ -123,8 +123,6 @@ class DiagnosticsActivity : ComponentActivity(), DisplayManager.DisplayListener 
                 KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_LEFT_BRACKET -> { stepDisplay(-1); true }
                 KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_RIGHT_BRACKET -> { stepDisplay(1); true }
                 KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_F -> { toggleLogicalFocus(); true }
-                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_P -> { togglePresentation(); true }
-                KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_T -> { launchDisplayTest(); true }
                 else -> false
             }
             if (handled) return true
@@ -275,10 +273,10 @@ private fun DiagnosticsScreen(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(onClick = onToggleFocus, modifier = Modifier.weight(1f)) { Text("FOCUS [Y/F]") }
-                    Button(onClick = onTogglePresentation, modifier = Modifier.weight(1f)) { Text(if (presentationVisible) "DISMISS [X/P]" else "PRESENT [X/P]") }
+                    Button(onClick = onTogglePresentation, modifier = Modifier.weight(1f)) { Text(if (presentationVisible) "DISMISS" else "PRESENT") }
                 }
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = onLaunchTest, modifier = Modifier.fillMaxWidth()) { Text("LAUNCH TEST [START/T]") }
+                Button(onClick = onLaunchTest, modifier = Modifier.fillMaxWidth()) { Text("LAUNCH TEST") }
                 Text("Shoulders or [ ] select • D-pad/keyboard traverses controls", color = ComposeColor(0xFFA8B8BC), fontFamily = FontFamily.Monospace)
             }
             item { SectionTitle("DISPLAYS") }
@@ -324,14 +322,14 @@ private class DiagnosticsPresentation(
             setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.rgb(0, 230, 180))
             addView(TextView(context).apply {
-                text = "SECONDARY DISPLAY ACTIVE\n\nPRESENTATION // DISPLAY ${targetDisplay.displayId}"
+                text = "SECONDARY DISPLAY PRESENT\n\nPRESENTATION // DISPLAY ${targetDisplay.displayId}"
                 textSize = 34f
                 gravity = Gravity.CENTER
                 setTextColor(Color.BLACK)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(TextView(context).apply {
-                text = "Input probe is listening\nPress B / BACK / P to dismiss"
+                text = "Input probe is listening\nPress B / BACK to dismiss"
                 textSize = 18f
                 gravity = Gravity.CENTER
                 setTextColor(Color.rgb(10, 35, 30))
@@ -343,7 +341,7 @@ private class DiagnosticsPresentation(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         inputSink(describeKey(event, targetDisplay.displayId))
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_P)) {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B)) {
             dismiss()
             return true
         }

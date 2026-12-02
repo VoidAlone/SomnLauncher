@@ -67,10 +67,7 @@ class MainActivity : ComponentActivity() {
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.PRIMARY) },
                     onPageChange = { state.touchPage(LauncherSurface.PRIMARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.PRIMARY) },
-                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
-                    onToggleSecondary = { handleCommand(LauncherCommand.TOGGLE_SECONDARY) },
-                    onDiagnostics = { handleCommand(LauncherCommand.OPEN_DIAGNOSTICS) },
-                    onReactivateSecondary = { state.requestSecondaryActive() }
+                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                 )
             }
         }
@@ -107,7 +104,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            applySecondaryPolicy(showIfAvailable = state.requestedSecondaryBehavior == SecondaryBehavior.ACTIVE)
+            applySecondaryPolicy(showIfAvailable = true)
             if (session.isSomnDefaultHome() && !state.secondaryActivityPresent) {
                 scheduleSecondaryWorkspaceCheck("primary_window_focus")
             }
@@ -156,7 +153,7 @@ class MainActivity : ComponentActivity() {
             }
             if (showIfAvailable && candidate != null && state.secondaryDisplayUsable && secondaryPresentation == null) showSecondary(candidate)
         }
-        Log.i(MAIN_TAG, "event=secondary_mode somnPrimaryHome=$somnOwnsPrimaryHome powerState=$powerState requested=${state.requestedSecondaryBehavior} effective=${state.effectiveSecondaryBehavior} activityRole=${state.secondaryActivityRole} fallbackPresent=${secondaryPresentation != null}")
+        Log.i(MAIN_TAG, "event=secondary_mode somnPrimaryHome=$somnOwnsPrimaryHome powerState=$powerState activityRole=${state.secondaryActivityRole} fallbackPresent=${secondaryPresentation != null}")
     }
 
     private fun scheduleSecondaryWorkspaceCheck(reason: String) {
@@ -203,7 +200,6 @@ class MainActivity : ComponentActivity() {
         val safeRestore = shouldRestoreSecondaryOnPowerTransition(
             previous = transition.previous.candidatePowerState,
             current = transition.current.candidatePowerState,
-            requestedBehavior = state.requestedSecondaryBehavior,
             mainStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
             mainFocused = hasWindowFocus(),
             surfacePresent = transition.current.surfacePresent
@@ -214,7 +210,7 @@ class MainActivity : ComponentActivity() {
         } else if (transition.previous.candidatePowerState != SecondaryDisplayPowerState.ON &&
             transition.current.candidatePowerState == SecondaryDisplayPowerState.ON && !safeRestore
         ) {
-            Log.i(MAIN_TAG, "event=secondary_restore_deferred reason=unsafe_or_not_requested source=${transition.reason}")
+            Log.i(MAIN_TAG, "event=secondary_restore_deferred reason=unsafe source=${transition.reason}")
         }
     }
 
@@ -259,7 +255,7 @@ class MainActivity : ComponentActivity() {
             secondaryPresentation = presentation
             session.secondaryDisplayCoordinator.registerPresentationHost(presentation, target.displayId)
             presentation.show()
-            state.updateStatus("Secondary fallback active on display ${target.displayId}")
+            state.updateStatus("Secondary fallback shown on display ${target.displayId}")
             Log.i(MAIN_TAG, "event=secondary_fallback_shown displayId=${target.displayId}")
         } catch (error: Exception) {
             attempted?.let(session.secondaryDisplayCoordinator::unregisterPresentationHost)
@@ -332,12 +328,7 @@ private class LauncherPresentation(
                         onActivate = activate,
                         onPageChange = pageChange,
                         onRetryDiscovery = retryDiscovery,
-                        onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
-                        onToggleSecondary = { commandSink(LauncherCommand.TOGGLE_SECONDARY) },
-                        onDiagnostics = { commandSink(LauncherCommand.OPEN_DIAGNOSTICS) },
-                        onReactivateSecondary = {
-                            state.touchReactivateSecondary()
-                        }
+                        onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                     )
                 }
             }

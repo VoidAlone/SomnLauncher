@@ -123,11 +123,8 @@ class LauncherCommandBindings(
             InputControl.ESCAPE to LauncherCommand.BACK,
             InputControl.BUTTON_Y to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
             InputControl.KEY_F to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
-            InputControl.BUTTON_X to LauncherCommand.TOGGLE_SECONDARY,
-            InputControl.KEY_P to LauncherCommand.TOGGLE_SECONDARY,
-            InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS,
-            InputControl.BUTTON_START to LauncherCommand.OPEN_DIAGNOSTICS,
-            InputControl.KEY_T to LauncherCommand.OPEN_DIAGNOSTICS
+            // X/P and Start/T remain normalized but intentionally unbound for future shell use.
+            InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS
         )
     }
 }
