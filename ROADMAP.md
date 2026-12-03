@@ -1,6 +1,6 @@
 # Somn Launcher Roadmap
 
-This document tracks near-term implementation work and developing product ideas. `app/ProductGoals` remains the high-level project brief; this file is the working roadmap. The settled UI direction and pass sequence are recorded in [UI_REWORK_PLAN.md](UI_REWORK_PLAN.md).
+This document tracks near-term implementation work and developing product ideas. `app/ProductGoals` remains the high-level project brief; this file is the working roadmap. The settled UI direction and pass sequence are recorded in [UI_REWORK_PLAN.md](UI_REWORK_PLAN.md). The authoritative AYN Thor secondary-Home and Launcher3 investigation is summarized in [THOR_SECONDARY_HOME_FINDINGS.md](THOR_SECONDARY_HOME_FINDINGS.md).
 
 ## Current state
 
