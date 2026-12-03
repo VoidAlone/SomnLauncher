@@ -17,7 +17,7 @@ The first vertical slice can:
 - Render an independent finite Home → Applications → Settings page deck on each surface.
 - Offer responsive narrow/wide/short-wide application layouts and touch page tabs.
 
-Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` remains standards-compliant for native `SECONDARY_HOME`. Thor secondary routing is runtime-dependent: unlocked logs now confirm the framework can start Somn natively, while Launcher3 remains configured as the secondary package and has owned the lower Home in other observed states. A separate single-task `SecondaryWorkspaceActivity` therefore remains the fallback. Native ownership takes precedence and retires every live same-display explicit workspace. All hosts share one Compose/session state. A display-aware `LauncherEntryActivity` routes icon launches without rendering primary UI on the lower panel; `Presentation` remains ordinary non-HOME fallback only.
+Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` is the native `SECONDARY_HOME`. Exact Android 13 framework inspection found stock secondary-Home resolution with `config_useSystemProvidedLauncherForSecondary=false`; physical Home and a cold reboot both confirmed that Android automatically gives Somn true Home tasks on displays 0 and 4. `MainActivity` therefore does not launch a delayed explicit lower workspace. A separate single-task `SecondaryWorkspaceActivity` remains only for lower-display `LAUNCHER`/icon-entry compatibility. All hosts share one Compose/session state. `Presentation` remains ordinary non-HOME fallback only.
 
 `SecondaryDisplayCoordinator` is now the process authority for deterministic one-secondary-display discovery, generic/Thor power classification, observers, and identity-based native/explicit/Presentation host records. `LauncherState` consumes its derived summary and no longer owns role counters or mutable host-presence flags. Candidate routing is separate from actual host display identity, leaving a policy boundary for future multi-display work without implementing it now.
 
@@ -129,11 +129,11 @@ Important requirements:
 ### Milestone 2A — Launcher ownership and behavior
 
 - [x] Register Somn as an Android `HOME` candidate without selecting Somn as the default.
-- [ ] Test cold start, Home-button behavior, Back behavior, and returning from applications.
+- [x] Test cold start, physical Home-button behavior, Back behavior, and returning from applications; a cold reboot and physical Home both recreated native Somn Home on displays 0 and 4.
 - [x] Investigate Android `SECONDARY_HOME` and AYN-specific secondary-home behavior: without a Somn candidate, Android uses Launcher3's secondary home beneath Somn's Presentation.
-- [x] Determine what owns display 4 when Somn is the selected default launcher: Thor explicitly pins Launcher3's secondary home despite Somn's valid candidate; Somn therefore uses a standard activity workspace above it.
+- [x] Determine what owns display 4 when Somn is the selected default launcher: the stock Android 13 `SECONDARY_HOME` resolver selects Somn natively because `config_useSystemProvidedLauncherForSecondary=false`.
 - [x] Implement a real Somn `SECONDARY_HOME` activity with shared launcher session state.
-- [x] Retire the Presentation path whenever Somn owns primary Home; use native secondary Home where supported and an explicit activity workspace on Thor, preserving Presentation only for ordinary app mode.
+- [x] Retire the Presentation path whenever Somn owns primary Home; rely on native secondary Home and preserve Presentation only for ordinary app mode.
 - [x] Make an OFF, unavailable, or absent secondary surface force logical focus to primary.
 - [x] Keep physical state separate from logical focus: Y/F changes focus only while the secondary display is ON and a Somn surface is present.
 - [x] Route ordinary launcher-icon starts by runtime launch display, with a transparent entry activity and no launcher-default changes.
@@ -152,7 +152,7 @@ Important requirements:
 - [ ] Dismiss or replace the secondary launcher surface when launching an application onto secondary.
 - [ ] Test screen sleep/wake, lower-screen enable/disable, and process recreation.
 - [x] Manually verify lower-panel OFF→ON restoration preserves secondary page/selection without stealing logical focus. Somn observes power state only; it does not control panel power.
-- [x] Determine whether Launcher3 can be replaced as Thor secondary Home through normal APIs: no; framework resources force `com.android.launcher3`. Mjolnir routes ordinary display activities above it rather than removing it.
+- [x] Inspect Thor's exact Android 13 secondary-Home policy: it uses stock resolution and does not force the configured Launcher3 package while `config_useSystemProvidedLauncherForSecondary=false`.
 - [ ] Decide whether Somn should offer an optional AccessibilityService for global chords or coexist with Thor Back Button Hero/Mjolnir. Keep it explicitly opt-in.
 - [ ] Treat physical Home interception as optional future work; the containment pass intentionally adds no AccessibilityService, global Home interception, watchdog, or default-changing behavior.
 - [ ] If Somn implements global input, distinguish Somn logical focus from the Thor's OEM controller-focus route and avoid pretending an app-local state change reroutes system input.

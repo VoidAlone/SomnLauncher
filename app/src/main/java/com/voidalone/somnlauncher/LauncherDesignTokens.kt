@@ -24,9 +24,19 @@ internal object SomnColors {
 }
 
 internal object SomnBackdropTokens {
-    // Pass 1 keeps the existing opaque canvas. These tokens are the seam for the later static backdrop pass.
     val OpaqueFallback = SomnColors.Canvas
-    val StaticImageScrim = Color.Transparent
+    private val HomeScrim = SomnColors.Canvas.copy(alpha = 0.32f)
+    private val ApplicationsScrim = SomnColors.Canvas.copy(alpha = 0.72f)
+    private val SettingsScrim = SomnColors.Canvas.copy(alpha = 0.90f)
+
+    fun scrim(page: PageId): Color = when (page) {
+        PageId.HOME -> HomeScrim
+        PageId.APPLICATIONS -> ApplicationsScrim
+        PageId.SETTINGS -> SettingsScrim
+    }
+
+    fun panel(backdropRendered: Boolean, configuredAlpha: Float): Color =
+        if (backdropRendered) SomnColors.Panel.copy(alpha = configuredAlpha) else SomnColors.Panel
 }
 
 internal object SomnSelectionTokens {

@@ -82,7 +82,7 @@ class SecondaryCoordinatorPolicyTest {
     }
 
     @Test
-    fun genericAndThorOffToOnUseSameSafeRestorationPolicy() {
+    fun genericAndThorOffToOnUseSameSafePresentationPolicy() {
         val genericOff = classifySecondaryDisplayPower(true, Display.STATE_OFF)
         val genericOn = classifySecondaryDisplayPower(true, Display.STATE_ON)
         val thorOff = applySecondaryPanelPolicy(SecondaryDisplayPowerState.ON, true, 1)

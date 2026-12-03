@@ -215,20 +215,22 @@ A raw `getevent` capture confirmed that the physical square-marked button emits 
 3. Run Diagnostics' `DisplayTestActivity` launch onto display 4 and verify it forms a task above the Somn secondary Home with no Presentation window, then Back returns to the same ACTIVE/IDLE state.
 4. Launch a selected app on primary and confirm secondary Home state remains coherent; defer arbitrary third-party secondary launches to an explicit user-driven test.
 
-## OEM-pinned Home and explicit workspace fallback (follow-up)
+## Superseded OEM-pinning hypothesis
 
-Further unlocked physical inspection established that the previous “wait for native Home” assumption is false on Thor:
+The earlier conclusion that Thor pinned Launcher3 as display-4 Home was based on a stale Launcher3 task and incomplete runtime observations. Exact Android 13 framework inspection and later physical testing disproved it:
 
 - Somn remains the selected primary HOME and its `SECONDARY_HOME` activity is exported, resolvable, and resizeable.
-- Thor nevertheless launches the secondary intent with `pkg=com.android.launcher3` and keeps Launcher3's `SecondaryDisplayLauncher` in the display-4 home root. Somn's eligible activity is never selected automatically. This is OEM/framework policy, not a manifest eligibility problem.
+- Thor uses Android's stock `SECONDARY_HOME` resolution path.
+- The live framework value is `config_useSystemProvidedLauncherForSecondary=false`. The configured Launcher3 package is therefore not forced into resolution.
+- Physical Home starts Somn as true Home on displays 0 and 4, and a cold reboot automatically recreated both native Home tasks without an explicit component or workspace start.
 
 Somn now distinguishes three surface roles:
 
-1. **Native secondary Home:** Android launches `SecondaryHomeActivity` with the `SECONDARY_HOME` category on compliant systems.
-2. **Explicit Somn workspace:** after a 900 ms native-home grace period, Somn primary Home starts the same activity with `NEW_TASK` and `ActivityOptions.launchDisplayId` when no Somn secondary activity exists. On Thor this is a standard display-4 task above OEM Launcher3 Home.
+1. **Native secondary Home:** Android launches `SecondaryHomeActivity` with the `SECONDARY_HOME` category. This is the normal Thor path.
+2. **Explicit Somn workspace:** `LauncherEntryActivity` may launch `SecondaryWorkspaceActivity` when the lower display invokes Somn's ordinary `LAUNCHER` icon entry. This narrow compatibility path is not an automatic Home fallback.
 3. **Presentation fallback:** used only when Somn is running as an ordinary non-default app. It is never created while Somn resolves as primary HOME.
 
-Presence is activity lifetime, not visibility: `SecondaryHomeActivity` stays present in shared state while stopped beneath a display-4 app and clears only on destruction. Main performs at most one delayed check per primary create, Home `onNewIntent`, or meaningful resume after stop; resume-triggered checks additionally require primary window focus. It does not react immediately to secondary destruction, so it will not repeatedly cover a currently running external app; restoration waits for the next primary Home/start event.
+Presence is activity lifetime, not visibility: `SecondaryHomeActivity` stays present in shared state while stopped beneath a display-4 app and clears only on destruction. `MainActivity` does not schedule or launch an explicit secondary workspace; Android owns native Home creation and recreation.
 
 ### Follow-up device validation
 
@@ -238,18 +240,18 @@ Presence is activity lifetime, not visibility: `SecondaryHomeActivity` stays pre
 - Read-only stack inspection after reconstructing the intended stack showed `MainActivity` in display-0 task 1077, `type=home`, and `SecondaryHomeActivity` in display-4 task 1078, `type=standard`, affinity `com.example.somnlauncher.secondaryhome`. Launcher3 remained the display-4 `type=home` task beneath it, as expected.
 - The explicit workspace launch logged role `EXPLICIT_WORKSPACE`, action `com.example.somnlauncher.action.EXPLICIT_SECONDARY_WORKSPACE`, and display 4. No arbitrary third-party app was launched and no Presentation was used.
 
-Remaining physical checks are ACTIVE/IDLE controls while unlocked, Back from `DisplayTestActivity` to the workspace, and observing the automatic delayed fallback after an unlocked primary Home event rather than an explicit validation start.
+These older explicit-workspace checks validate only display-targeted compatibility behavior. They are not evidence that Launcher3 owns Home or that Thor needs an automatic workspace fallback.
 
-## Launcher3 pinning and global-focus controls (2026-12-01)
+## Exact framework resolution and global-focus controls (corrected 2026-12-02)
 
-Framework resource inspection on the Thor returned:
+Exact Android 13 framework inspection on the Thor returned:
 
 - `config_secondaryHomePackage=com.android.launcher3`
-- `config_useSystemProvidedLauncherForSecondary=true`
+- `config_useSystemProvidedLauncherForSecondary=false`
 
-Android's secondary-home resolution code sets the configured package whenever the latter flag is true. Consequently, package-manager preferred activities and Somn's valid `SECONDARY_HOME` filter cannot replace Launcher3 through ordinary application APIs. Mjolnir does not remove this system Home task: its own documentation describes it as a layer above the default launcher, and its source launches selected top/bottom packages as display-targeted ordinary activities. Its AccessibilityService intercepts Home gestures and restores those activities while the OEM Home may remain underneath.
+The stock resolver constrains resolution to `config_secondaryHomePackage` only when the boolean is true. Because it is false on this exact framework, the Launcher3 string is inert for secondary-Home selection and the normal `SECONDARY_HOME` candidate resolves to Somn. Physical Home produced framework-owned Somn Home on both panels; after a cold reboot Android automatically created `MainActivity` as Home on display 0 and `SecondaryHomeActivity` as Home on display 4. No app-local Home interception, explicit workspace start, default mutation, or post-boot watchdog was involved.
 
-Actually changing the display-4 Home owner requires firmware/framework control: a custom firmware build, a privileged and permitted resource overlay, or root-level modification of the relevant framework resources. Disabling the Launcher3 package alone is not a sound workaround because the framework still explicitly targets that package and Launcher3/Quickstep may also provide system Recents; the result can be a missing secondary Home or broken system navigation.
+The previous claim that replacing Launcher3 required firmware/framework control was therefore incorrect for this build. Somn only needs valid standard `HOME` and `SECONDARY_HOME` declarations plus user-approved default-Home selection.
 
 There are two distinct focus concepts:
 
@@ -262,7 +264,7 @@ A normal activity can only observe controller chords while its window owns input
 
 - Ordinary `MAIN` + `LAUNCHER` now resolves to a transparent, no-history `LauncherEntryActivity`, not `MainActivity`. The entry classifies the Activity's runtime launch display: valid non-default displays route to Somn's explicit workspace on that same display; default, invalid, or unavailable display information conservatively routes to `MainActivity` on display 0. Every decision is logged as `event=launcher_entry_route`.
 - `MainActivity` retains only `MAIN` + `HOME` + `DEFAULT`, preserving true primary Home behavior and avoiding even a transient PRIMARY composition when Launcher3 starts Somn's icon on the lower display.
-- Native and OEM-fallback secondary roles are separate hosts. `SecondaryHomeActivity` uses the standards-compatible `singleTop` launch mode and its own affinity; `SecondaryWorkspaceActivity` has a dedicated affinity and `singleTask` solely so repeated Thor icon/fallback requests bring the same ordinary display-targeted workspace task forward. Both inherit one secondary host implementation and render the same process-scoped state/UI; no UI was forked.
+- Native and explicit compatibility roles are separate hosts. `SecondaryHomeActivity` uses the standards-compatible `singleTop` launch mode and its own affinity; `SecondaryWorkspaceActivity` has a dedicated affinity and `singleTask` solely so repeated lower-display icon-entry requests bring the same ordinary display-targeted workspace task forward. Both inherit one secondary host implementation and render the same process-scoped state/UI; no UI was forked.
 - Controller B, `KEYCODE_BACK`, Escape, Android dispatcher Back, and AndroidX predictive-Back handling reach one state policy with explicit origins. Controller B/Escape follow logical focus. `KEYCODE_BACK` and dispatcher/predictive Back focus the eligible receiving surface and navigate that surface. Back at primary Home, native secondary Home, explicit secondary workspace, or Presentation root is consumed. Only `MainActivity` started in ordinary non-default app mode may finish at its Home root.
 - This is containment, not global interception. There is no relaunch watchdog, AccessibilityService, Home-key interception, launcher-default mutation, Launcher3 disablement, or destructive action. Physical Home interception remains optional future work.
 
@@ -277,12 +279,12 @@ A normal activity can only observe controller chords while its window owns input
 ## Unlocked Home routing and task-identity correction (2026-12-01)
 
 - Unlocked physical testing confirmed Back containment: Back from Clock returns to Somn, and Back at the Somn secondary root remains in Somn.
-- Physical Home also remains visually in Somn, but Somn does **not** consume the Home key. ActivityTaskManager logs show uid 0 issuing ordinary framework `HOME` starts for `MainActivity` and, in some runs, `SECONDARY_HOME` starts explicitly targeting `com.example.somnlauncher/.SecondaryHomeActivity`. This is legitimate Android Home routing while the lower Somn workspace remains present, not app-local/global interception.
-- The current live overlay lookup reports `config_useSystemProvidedLauncherForSecondary=false`, while `config_secondaryHomePackage` remains `com.android.launcher3`. The earlier recorded lookup returned `true`. The cause of that runtime/configuration difference is unknown and is intentionally not inferred. Somn therefore supports native secondary Home whenever Android starts it and retains the explicit workspace fallback for states where Launcher3 is chosen.
+- Physical Home remains visually in Somn, but Somn does **not** consume the Home key. ActivityTaskManager logs show uid 0 issuing ordinary framework `HOME` starts for `MainActivity` and `SECONDARY_HOME` starts targeting `SecondaryHomeActivity`. Exact framework inspection and cold-reboot evidence establish this as the normal native path, not app-local/global interception.
+- Exact framework inspection reports `config_useSystemProvidedLauncherForSecondary=false`, while `config_secondaryHomePackage` remains `com.android.launcher3`. Stock Android consults the configured package only when the boolean is true, so Launcher3 is not pinned on this build.
 - The pre-fix display-0 Home task 1092 contained a root `SecondaryHomeActivity` and seven `MainActivity` records. Causes were task identity, not swallowed key events: primary Home used default launch mode, native secondary Home had lost its separate affinity, and Diagnostics used the caller affinity.
 - `MainActivity` is now `singleTask`, `clearTaskOnLaunch`, and `stateNotNeeded`; three consecutive resolved-HOME starts produced one `MainActivity` in display-0 Home task **1101**, each repeat reusing the root. No destructive task clear was issued.
 - `SecondaryHomeActivity` now has affinity `com.example.somnlauncher.secondaryhome` and standards-compatible `singleTop`. Every secondary host validates a live, non-primary display before registering state. A safe malformed display-0 `SECONDARY_HOME` simulation logged `event=secondary_activity_rejected ... displayId=0`, finished immediately, and left zero secondary-Home records in the primary task.
-- Native-vs-explicit policy is deterministic: a valid native secondary Home is preferred. If it appears after the explicit host, Somn finishes the explicit host once; future fallback/icon requests are skipped while native presence is registered. This is lifecycle coordination, not a relaunch loop or watchdog.
+- Native-vs-explicit policy is deterministic: a valid native secondary Home is preferred. If it appears after an icon-created explicit host, Somn finishes the explicit host once; future icon requests are skipped while native presence is registered. This is lifecycle coordination, not a relaunch loop or watchdog.
 - Diagnostics now has affinity `com.example.somnlauncher.diagnostics`, `singleTask`, and recents exclusion. Start/Diagnostics uses `NEW_TASK | CLEAR_TOP | SINGLE_TOP` plus display-0 `ActivityOptions`. A focused instrumented check observed the live secondary workspace in display-4 task **1099** and Diagnostics in separate display-0 task **1100**; both remained live and distinct during the assertion.
 - Final non-destructive stack reconstruction showed exactly one `MainActivity` in display-0 Home task **1101** and one explicit `SecondaryWorkspaceActivity` in isolated display-4 task **1104**. No `SecondaryHomeActivity` remained on display 0. The old contaminated task 1092 no longer appeared after package replacement and natural Home recreation; it was not manually cleared.
 
@@ -297,8 +299,8 @@ A normal activity can only observe controller chords while its window owns input
 - Historical model note: the hardware observations in this section remain valid, but the manual requested/effective ACTIVE/IDLE layer and X behavior were removed on 2026-12-02. Current shell state uses only physical `UNAVAILABLE`/`OFF`/`ON`, actual surface presence, and logical `PRIMARY`/`SECONDARY` focus.
 - Initial implementation assumed public `Display.state` represented physical lower-panel blanking. Physical testing disproved that assumption: Thor can keep logical display 4 enabled/effectively ON while its lower panel is physically blanked. Public state remains the generic baseline but is insufficient by itself on this device.
 - Requested behavior and effective behavior are separate. Requested ACTIVE remains ACTIVE across panel power loss, while effective behavior becomes IDLE until the display reports ON. Requested IDLE remains IDLE throughout. Power transitions never clear secondary page or selection state and never automatically move logical focus back to secondary.
-- OFF/UNAVAILABLE forces logical focus primary, blocks Y focus and secondary app launches, makes X report that the display is off without changing the request, suppresses Presentation/workspace creation, and prevents native/explicit host creation on a known-OFF display. A host already alive when the display turns OFF is not finished by Somn; Android may stop it naturally.
-- `onDisplayChanged` updates this state. An OFF→ON transition may schedule one existing safety-checked restoration only while primary Main is started and focused. Presence checks still prevent covering an existing/stopped secondary host, and there is no polling loop or watchdog.
+- OFF/UNAVAILABLE forces logical focus primary, blocks Y focus and secondary app launches, makes X report that the display is off without changing the request, suppresses Presentation/icon-workspace creation, and prevents native/explicit host creation on a known-OFF display. A host already alive when the display turns OFF is not finished by Somn; Android may stop it naturally.
+- `onDisplayChanged` updates this state. In ordinary non-HOME app mode, an OFF→ON transition may restore a Presentation only while primary Main is started and focused. Native Home recreation remains Android's responsibility; there is no polling loop or watchdog.
 - An earlier read-only validation happened to show both physical display devices as OFF, but that observation did not establish a reliable logical API signal and is superseded by the confirmed OEM-mode behavior below.
 - Somn does not power panels on or off and uses no privileged or accessibility API for this behavior.
 
@@ -306,7 +308,7 @@ A normal activity can only observe controller chords while its window owns input
 
 - On manufacturer `AYN`, model `AYN Thor`, device `kalama`, Somn observes `Settings.System.dual_screen_display_mode`: `0` means both panels active, `1` means top-only/lower physically blanked, and `2` means bottom-only/lower enabled. Mode 1 overrides the secondary physical state to OFF; modes 0 and 2 leave the generic public-state result enabled. Missing, malformed, or unknown values fall back to public `Display.state` and produce a warning log rather than guessing.
 - The OEM logic is isolated in process-scoped `SecondaryDisplayCoordinator`; runtime display discovery and IDs remain generic. One `ContentObserver` is registered when the process's lazy `LauncherSession` is created and lives until process death. It is registered only on a recognized Thor and never writes the setting or requests `WRITE_SETTINGS`.
-- Observer changes update `LauncherState` immediately. Mode 1 forces effective IDLE/primary focus while preserving requested mode and secondary page/selection. Returning to mode 0 or 2 restores effective behavior without focus theft. Main receives one transition callback and uses the existing started/focused/presence checks before any restoration request; unsafe transitions wait for normal Home/start.
+- Observer changes update `LauncherState` immediately. Mode 1 forces effective IDLE/primary focus while preserving requested mode and secondary page/selection. Returning to mode 0 or 2 restores effective behavior without focus theft. Main receives one transition callback; only ordinary-app Presentation restoration uses the started/focused/presence checks.
 - Structured logs include `event=secondary_oem_mode` with raw/parsed mode, public state, derived state, and whether the value is known, plus `event=secondary_oem_mode_changed` for observer transitions.
 - Final read-only validation found `dual_screen_display_mode=1`, identity `AYN / AYN Thor / kalama`, and logged `recognizedAynThor=true`, `observerRegistered=true`, `raw=1`, and derived OFF with requested ACTIVE/effective IDLE. After `adb install -r`, resolved primary Home created only display-0 Home task **1119**; no secondary Somn task was restored. No setting or panel state was changed.
 
@@ -314,7 +316,7 @@ A normal activity can only observe controller chords while its window owns input
 
 - The earlier split ownership—Activity display listeners/writes, `LauncherState` role counts, and one weak explicit-host reference—is superseded. One process `SecondaryDisplayCoordinator` now discovers the deterministic candidate, classifies generic/Thor power, owns listener/observer lifetime, and registers each actual host by identity token, role, display, and lifecycle presence.
 - Candidate display and actual host display are distinct. A valid stale host on a replaced display remains an identity record until destruction but cannot rewrite candidate routing or make the current candidate appear hosted. This is intentionally a one-secondary UI policy, not a general multi-display host framework.
-- Native Home precedence is same-display and instance-safe: every live explicit workspace on that display is finished. Overlapping old/new instances remain registered independently, so destruction of an old instance cannot clear its replacement. Native loss marks deferred restoration; only a later focused primary policy check may request the fallback.
+- Native Home precedence is same-display and instance-safe: every live explicit workspace on that display is finished. Overlapping old/new instances remain registered independently, so destruction of an old instance cannot clear its replacement. Native loss is recorded but does not cause `MainActivity` to launch an explicit replacement.
 - The ordinary non-HOME Presentation now safely returns after OFF/UNAVAILABLE→ON only when Main is started/focused, requested mode is ACTIVE, and no candidate Activity/Presentation exists. Dismiss callbacks are identity-checked so an old callback cannot clear a replacement. Presentation Dialog cancellation is disabled and root Back remains contained.
 - Live non-destructive validation after install read `dual_screen_display_mode=0`, but public display 4 was OFF; the exact-device adapter therefore logged `publicState=OFF derivedState=OFF`. Somn did not infer ON from the OEM mode, did not launch onto display 4, and did not change power. HOME remained Somn, and repeated resolved-HOME starts produced one live Main record in one display-0 Home task.
 
@@ -322,7 +324,7 @@ A normal activity can only observe controller chords while its window owns input
 
 - The manual ACTIVE/IDLE preference was removed. Physical panel truth remains `UNAVAILABLE`/`OFF`/`ON`; logical controller focus remains independently `PRIMARY`/`SECONDARY`, with ineligible secondary states forcing primary focus.
 - X/P and Start/T are reserved and unbound. Diagnostics moved to a Settings-only action in debuggable builds.
-- The coordinator's identity-based host records and existing restoration gates are unchanged except that a safe OFF/UNAVAILABLE→ON transition no longer consults a removed requested mode. Restoration still requires a started, focused primary and no existing candidate surface; there is still no polling loop, Argosy watchdog, or global Home interception.
+- The coordinator's identity-based host records and ordinary-app Presentation restoration gates are unchanged except that a safe OFF/UNAVAILABLE→ON transition no longer consults a removed requested mode. Presentation restoration still requires a started, focused primary and no existing candidate surface; there is still no polling loop, Argosy watchdog, or global Home interception.
 - On-device captures showed the simplified `PRIMARY • FOCUSED` / `SECONDARY ○ READY` model with one visible Somn task on each display. Debug Settings exposed Diagnostics; injected X/P/Start/T produced no Somn action.
 - Repeated physical lower-panel OFF→ON cycles logged OEM mode `0→1→0`, public state remaining ON, and derived state `ON→OFF→ON`. Because the explicit workspace remained registered, ON restoration correctly logged `reason=unsafe` rather than launching a duplicate; the existing surface returned visibly with page/selection preserved and logical focus still primary. Final mode was `0`, Somn remained default HOME, and Somn never wrote the OEM setting.
 - The connected instrumentation suite passed, but Gradle's connected-test cleanup uninstalled the target app and temporarily removed Somn as a HOME candidate. The debug APK was reinstalled and the previously approved default HOME was restored. This is a test-runner lifecycle hazard, not a shell/task-policy result.

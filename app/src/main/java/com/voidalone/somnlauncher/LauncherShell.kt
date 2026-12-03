@@ -28,43 +28,44 @@ internal fun LauncherShell(
 ) {
     val page = state.page(surface)
     val active = state.logicalFocus == surface
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(SomnBackdropTokens.OpaqueFallback)
-            .padding(SomnSpacing.Screen)
-    ) {
-        ShellHeader(page, surface, active)
-        PageNavigation(page, onPageChange)
-        Text(
-            state.status,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SomnColors.RaisedPanel)
-                .padding(horizontal = SomnSpacing.Panel, vertical = SomnSpacing.Small),
-            color = SomnColors.MutedText,
-            fontFamily = SomnTypographyRoles.Status.fontFamily,
-            fontSize = SomnTypographyRoles.Status.fontSize,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(SomnSpacing.Standard))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            content()
+    SomnBackdrop(state.backdropSettings, page) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(SomnSpacing.Screen)
+        ) {
+            ShellHeader(page, surface, active)
+            PageNavigation(page, onPageChange)
+            Text(
+                state.status,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SomnColors.RaisedPanel)
+                    .padding(horizontal = SomnSpacing.Panel, vertical = SomnSpacing.Small),
+                color = SomnColors.MutedText,
+                fontFamily = SomnTypographyRoles.Status.fontFamily,
+                fontSize = SomnTypographyRoles.Status.fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(SomnSpacing.Standard))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                content()
+            }
+            Spacer(Modifier.height(SomnSpacing.Standard))
+            Text(
+                "L1/R1 [/] PAGE   ↑↓ SELECT   A CONFIRM   Y/F FOCUS",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SomnColors.RaisedPanel)
+                    .padding(SomnSpacing.Compact),
+                color = SomnColors.MutedText,
+                fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
+                fontSize = SomnTypographyRoles.CommandHint.fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(Modifier.height(SomnSpacing.Standard))
-        Text(
-            "L1/R1 [/] PAGE   ↑↓ SELECT   A CONFIRM   Y/F FOCUS",
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SomnColors.RaisedPanel)
-                .padding(SomnSpacing.Compact),
-            color = SomnColors.MutedText,
-            fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
-            fontSize = SomnTypographyRoles.CommandHint.fontSize,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

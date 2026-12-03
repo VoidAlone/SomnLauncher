@@ -3,6 +3,7 @@ package com.voidalone.somnlauncher
 import android.app.ActivityOptions
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
@@ -13,6 +14,13 @@ import android.os.Process
 import android.os.UserHandle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val LAUNCHER_TAG = "SomnLauncher"
 
@@ -25,6 +33,9 @@ class LauncherSession(private val application: Application) {
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val catalogAuthority = CatalogRefreshAuthority()
+    private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val backdropPreferences = BackdropPreferencesRepository(application)
+    private val appearanceUpdateMutex = Mutex()
     private val catalogRefreshReasons = linkedSetOf<String>()
     private var automaticRetryAvailable = true
     private val catalogRefreshRunnable = Runnable {
@@ -57,6 +68,9 @@ class LauncherSession(private val application: Application) {
 
     init {
         launcherApps.registerCallback(packageCallback, mainHandler)
+        processScope.launch {
+            backdropPreferences.settings.collectLatest(state::updateBackdropSettings)
+        }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
     }
 
@@ -254,11 +268,134 @@ class LauncherSession(private val application: Application) {
             PageId.APPLICATIONS -> {
                 if (state.canRetryDiscovery) retryAppDiscovery() else launchSelected(surface)
             }
-            PageId.SETTINGS -> when (state.selection(surface)) {
-                0 -> state.setPage(surface, PageId.APPLICATIONS)
-                1 -> openDiagnostics()
+            PageId.SETTINGS -> activateSettingsAction(host, surface)
+        }
+    }
+
+    private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
+        when (resolveSettingsAction(state.selection(surface), state.diagnosticsAvailable)) {
+            SomnSettingsAction.OPEN_APPLICATIONS -> state.setPage(surface, PageId.APPLICATIONS)
+            SomnSettingsAction.CHOOSE_BACKDROP -> {
+                val picker = host as? BackdropPickerOwner
+                if (picker == null) {
+                    state.updateStatus("Backdrop picker is unavailable from this host")
+                } else {
+                    picker.chooseBackdrop()
+                }
+            }
+            SomnSettingsAction.CLEAR_BACKDROP -> {
+                if (state.backdropSettings.uri == null) {
+                    state.updateStatus("Backdrop is already clear")
+                } else {
+                    clearBackdrop()
+                }
+            }
+            SomnSettingsAction.FOCAL_LEFT -> adjustFocalPoint(dx = -0.1f)
+            SomnSettingsAction.FOCAL_RIGHT -> adjustFocalPoint(dx = 0.1f)
+            SomnSettingsAction.FOCAL_UP -> adjustFocalPoint(dy = -0.1f)
+            SomnSettingsAction.FOCAL_DOWN -> adjustFocalPoint(dy = 0.1f)
+            SomnSettingsAction.RESET_FOCAL -> setFocalPoint(DEFAULT_FOCAL_POINT, DEFAULT_FOCAL_POINT)
+            SomnSettingsAction.OPEN_DIAGNOSTICS -> openDiagnostics()
+            null -> state.updateStatus("Nothing is selected")
+        }
+    }
+
+    fun acceptBackdropUri(uri: String, durableGrant: Boolean) {
+        processScope.launch {
+            updateBackdropUri(uri, durableGrant)
+        }
+    }
+
+    fun clearBackdrop() {
+        processScope.launch {
+            updateBackdropUri(newUri = null, newDurableGrant = false)
+        }
+    }
+
+    private suspend fun updateBackdropUri(newUri: String?, newDurableGrant: Boolean) {
+        appearanceUpdateMutex.withLock {
+            val previousUri = state.backdropSettings.uri
+            try {
+                backdropPreferences.setBackdropUri(newUri)
+            } catch (error: Exception) {
+                val cleanupUri = grantToReleaseAfterFailedPersistence(
+                    previousUri,
+                    newUri,
+                    newDurableGrant
+                )
+                val cleanupFailed = cleanupUri != null && !releasePersistableReadGrant(cleanupUri)
+                state.updateStatus(
+                    if (cleanupFailed) {
+                        "Backdrop not changed • save failed and new read grant could not be released"
+                    } else {
+                        "Backdrop not changed • settings could not be saved"
+                    }
+                )
+                Log.e(LAUNCHER_TAG, "event=backdrop_persist_failed uri=${newUri ?: "none"}", error)
+                return
+            }
+
+            state.updateBackdropSettings(state.backdropSettings.copy(uri = newUri))
+            val previousGrant = grantToReleaseAfterSuccessfulPersistence(previousUri, newUri)
+            val releaseFailed = previousGrant != null && !releasePersistableReadGrant(previousGrant)
+            state.updateStatus(
+                when {
+                    newUri == null && releaseFailed ->
+                        "Backdrop cleared • previous read grant could not be released"
+                    newUri == null -> "Backdrop cleared"
+                    releaseFailed ->
+                        "Backdrop selected • previous read grant could not be released"
+                    newDurableGrant ->
+                        "Backdrop selected • durable read access retained"
+                    else ->
+                        "Backdrop selected • provider did not grant durable access"
+                }
+            )
+        }
+    }
+
+    private fun releasePersistableReadGrant(uri: String): Boolean =
+        try {
+            application.contentResolver.releasePersistableUriPermission(
+                Uri.parse(uri),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            Log.i(LAUNCHER_TAG, "event=backdrop_permission_released uri=$uri")
+            true
+        } catch (error: Exception) {
+            Log.w(LAUNCHER_TAG, "event=backdrop_permission_release_failed uri=$uri", error)
+            false
+        }
+
+    private fun adjustFocalPoint(dx: Float = 0f, dy: Float = 0f) {
+        processScope.launch {
+            appearanceUpdateMutex.withLock {
+                val current = state.backdropSettings
+                persistFocalPoint(current.focalX + dx, current.focalY + dy)
             }
         }
+    }
+
+    private fun setFocalPoint(x: Float, y: Float) {
+        processScope.launch {
+            appearanceUpdateMutex.withLock {
+                persistFocalPoint(x, y)
+            }
+        }
+    }
+
+    private suspend fun persistFocalPoint(x: Float, y: Float) {
+        val normalizedX = normalizeFocalPoint(x)
+        val normalizedY = normalizeFocalPoint(y)
+        try {
+            backdropPreferences.setFocalPoint(normalizedX, normalizedY)
+        } catch (error: Exception) {
+            state.updateStatus("Focal point not changed • settings could not be saved")
+            Log.e(LAUNCHER_TAG, "event=backdrop_focal_persist_failed", error)
+            return
+        }
+        state.updateBackdropSettings(state.backdropSettings.copy(focalX = normalizedX, focalY = normalizedY))
+        state.updateStatus("Backdrop focal point • X %.2f  Y %.2f".format(normalizedX, normalizedY))
     }
 
     fun activateTouchedSelection(host: ComponentActivity, surface: LauncherSurface) {

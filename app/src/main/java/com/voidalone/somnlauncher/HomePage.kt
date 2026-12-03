@@ -23,6 +23,7 @@ internal fun HomePage(
     surface: LauncherSurface,
     onSelectAndActivate: (Int) -> Unit
 ) {
+    val backdropRendered = LocalSomnBackdropRendered.current
     val clock by produceState(initialValue = formatTime()) {
         while (true) {
             value = formatTime()
@@ -37,7 +38,7 @@ internal fun HomePage(
                 Modifier
                     .fillMaxWidth()
                     .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-                    .background(SomnColors.Panel)
+                    .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.84f))
                     .padding(SomnSpacing.Spacious)
             ) {
                 Text(
@@ -73,7 +74,7 @@ internal fun HomePage(
                 Modifier
                     .fillMaxWidth()
                     .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-                    .background(SomnColors.Panel)
+                    .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.84f))
                     .padding(SomnSpacing.Screen)
             ) {
                 Text(

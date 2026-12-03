@@ -26,10 +26,11 @@ class SecondaryWorkspaceActivity : SecondarySurfaceActivity() {
 }
 
 /** One shared secondary UI/input implementation for both platform and explicit hosts. */
-abstract class SecondarySurfaceActivity : ComponentActivity() {
+abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwner {
     protected abstract val secondaryRole: SecondaryActivityRole
     protected abstract val hostRole: LauncherHostRole
     private val session by lazy { (application as SomnApplication).launcherSession }
+    private val backdropPicker = BackdropPickerDelegate(this) { session }
     private val state get() = session.state
     private val inputMapper = SemanticInputMapper()
     private val hostToken = Any()
@@ -172,6 +173,10 @@ abstract class SecondarySurfaceActivity : ComponentActivity() {
 
     private fun handleCommand(command: LauncherCommand) {
         session.handleCommand(this, command, LauncherSurface.SECONDARY, hostRole)
+    }
+
+    override fun chooseBackdrop() {
+        backdropPicker.chooseBackdrop()
     }
 }
 

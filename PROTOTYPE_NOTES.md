@@ -119,15 +119,15 @@ Package IDs shown in dated sections before the permanent identity migration are 
 ### Known limitations
 
 - Session state is process-only. Process death resets app data, pages, and ACTIVE/IDLE to defaults.
-- Automatic system creation of Somn as display 4's true home task and safe test-task placement above it still need an unlocked-device manual pass; the explicit ADB secondary start was a standard task and is not evidence of automatic HOME-task classification.
+- This early limitation is superseded: later physical Home and cold-reboot validation proved automatic native Home creation on display 4. The explicit ADB start itself remained only standard-task placement evidence.
 - Context/Commands has semantic input and honest pending status only; no context UI exists yet.
 
-## Thor explicit secondary workspace fallback
+## Superseded Thor explicit-workspace fallback
 
-- Device evidence confirms Thor hard-selects Launcher3 for display-4 `SECONDARY_HOME` even while Somn is the selected, fully eligible primary HOME. Somn keeps its standards-compliant manifest filter but no longer waits indefinitely for an activity the OEM will not launch.
-- When Somn owns primary Home, `MainActivity` never creates a Presentation. It gives Android 900 ms to create native `SecondaryHomeActivity`; if the secondary display exists and no Somn secondary activity is present, it starts `SecondaryHomeActivity` as `NEW_TASK` on that display with `ActivityOptions.launchDisplayId`.
+- This implementation was based on an obsolete conclusion that Thor hard-selected Launcher3. Exact Android 13 framework inspection later proved stock `SECONDARY_HOME` resolution with `config_useSystemProvidedLauncherForSecondary=false`.
+- `MainActivity` no longer waits 900 ms or starts an explicit workspace. Android automatically owns native Home creation on both displays.
 - The activity records whether it was launched as `NATIVE_SECONDARY_HOME` or `EXPLICIT_WORKSPACE`. UI status uses those terms rather than claiming OEM Home ownership.
-- Presence spans `onCreate` through `onDestroy`; stop/resume beneath an external display-4 task does not clear it. One check is scheduled per primary create, Home intent, or resume-after-stop; a resume check also requires primary window focus. Destruction alone does not relaunch the workspace, preventing a loop over an external app; restoration waits for the next primary Home/start event.
+- Presence spans `onCreate` through `onDestroy`; stop/resume beneath an external display-4 task does not clear it. Explicit workspace support remains only for a lower-display ordinary `LAUNCHER` icon entry.
 - ACTIVE/IDLE, shared page/app state, focus invariants, and display-targeted app launching are unchanged. External activities form separate tasks above the explicit workspace without a Presentation overlay.
 
 ### Verification
@@ -139,9 +139,9 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 ### Limitations
 
-- Secure keyguard kept Main below STARTED during automated Home startup, so the automatic 900 ms fallback correctly deferred and still needs one unlocked physical Home-event confirmation.
-- Home on display 4 remains OEM-controlled. Back from an app should return to Somn's standard workspace task, but the Thor Home button may reveal or recreate Launcher3 instead.
-- Process death still resets session-only state. The next primary Home/start event recreates the workspace; Somn does not run a background watchdog.
+- These older checks validated display-targeted explicit activity placement only; they did not establish display-4 Home ownership.
+- Later physical Home and cold-reboot evidence supersedes this limitation: Android creates Somn as true Home on displays 0 and 4.
+- Process death still resets session-only state. Android recreates native Home as needed; Somn does not run a background watchdog.
 
 ## Display-aware entry and Back containment pass
 
@@ -160,10 +160,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 ## Home and utility task-identity correction
 
-- Unlocked testing proved physical Home is not swallowed by Somn. Android issues framework Home launches for `MainActivity` and can issue native `SECONDARY_HOME` launches for Somn while the lower workspace remains visible. Current overlay lookup is `config_useSystemProvidedLauncherForSecondary=false` with `config_secondaryHomePackage=com.android.launcher3`; the earlier captured boolean was `true`. No cause is assumed for the discrepancy.
+- Unlocked testing proved physical Home is not swallowed by Somn. Android issues framework Home launches for `MainActivity` and native `SECONDARY_HOME` launches for Somn. Exact framework inspection confirms `config_useSystemProvidedLauncherForSecondary=false`; the configured Launcher3 package is not forced when that boolean is false.
 - Made primary `MainActivity` a `singleTask`, clear-on-launch, state-not-needed Home root. This prevents repeated physical/resolved Home starts from stacking primary instances.
 - Restored native `SecondaryHomeActivity` affinity `com.example.somnlauncher.secondaryhome` and selected standards-compatible `singleTop`, allowing separate eligible-display Home instances without joining the primary task. Secondary hosts reject and finish any invalid/default-display start before mutating secondary display/presence state.
-- Native ownership wins over explicit fallback. A newly registered valid native Home retires the explicit Activity once, and explicit launches are skipped while native presence remains. There is no polling, watchdog, or global input service.
+- Native ownership wins over icon-entry compatibility. A newly registered valid native Home retires the explicit Activity once, and explicit icon launches are skipped while native presence remains. There is no polling, watchdog, or global input service.
 - Isolated `DiagnosticsActivity` with affinity `com.example.somnlauncher.diagnostics`, `singleTask`, and recents exclusion. Start/T now launches it on display 0 with `NEW_TASK | CLEAR_TOP | SINGLE_TOP`, so it cannot reparent or finish the primary/native/explicit caller task; Back follows Android's underlying task naturally.
 
 ### Verification
@@ -212,7 +212,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - `SecondaryDisplayCoordinator` now owns process-lifetime display discovery/listening, the read-only Thor observer, deterministic candidate selection, and identity-token records for native Home, explicit workspace, and Presentation hosts. Records include actual display and lifecycle presence; only records on the current candidate contribute to the one-secondary UI summary.
 - `LauncherState` consumes `SecondaryTopologySummary` and retains UI/user state and invariants. The former role counters, mutable activity/presentation presence, and Activity-authored secondary display state were removed. Runtime hosts and display IDs remain process-only.
 - Overlapping recreation instances are independent. Native registration retires every live explicit host on the same display; stale unregister and old Presentation dismiss callbacks affect only their own identity. Native rejection/destruction marks restoration pending, but does not launch anything immediately.
-- Both generic display callbacks and Thor setting changes use one OFF/UNAVAILABLE→ON transition policy. Ordinary-app Presentation restoration requires requested ACTIVE plus a started, focused Main with no candidate surface. Home restoration continues through the delayed primary-focus policy. Presentation Dialog cancellation is disabled; semantic/system Back remains contained by the existing launcher Back policy.
+- Both generic display callbacks and Thor setting changes use one OFF/UNAVAILABLE→ON transition policy. Ordinary-app Presentation restoration requires requested ACTIVE plus a started, focused Main with no candidate surface. Android owns native secondary-Home restoration. Presentation Dialog cancellation is disabled; semantic/system Back remains contained by the existing launcher Back policy.
 - Main's host role is recomputed from the latest intent and current default-Home resolution on create/new intent/resume and before commands, so an app-mode reuse can exit at root after Somn loses default status.
 
 ### Verification and limitations
@@ -249,7 +249,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Removed the temporary manual `SecondaryBehaviorPolicy`/`SecondaryBehavior` ACTIVE/IDLE model and idle-only secondary screen. Secondary eligibility is now derived from physical `UNAVAILABLE`/`OFF`/`ON` state plus actual Somn surface presence; logical controller focus remains `PRIMARY`/`SECONDARY`. OFF, unavailable, or absent surfaces force focus to primary without clearing secondary page or selection state.
 - X/P and Start/T remain normalized so future binding work can identify them, but they are unbound and pass through in launcher hosts. The Diagnostics probe also no longer assigns actions or hints to those controls; its on-screen buttons remain usable.
 - Diagnostics is exposed only as a Settings action when `ApplicationInfo.FLAG_DEBUGGABLE` is set. Release Settings has one action, and `openDiagnostics()` independently rejects non-debuggable launches. The component remains non-exported.
-- Existing native/explicit/Presentation host ownership, delayed workspace checks, safe focused OFF/UNAVAILABLE→ON restoration, task isolation, and Back policy were preserved. No polling, Argosy watchdog, Accessibility service, or whole-shell Home reclaim was added.
+- Existing native/explicit/Presentation host ownership, safe focused ordinary-app Presentation restoration, task isolation, and Back policy were preserved. No delayed workspace check, polling, Argosy watchdog, Accessibility service, or whole-shell Home reclaim was added.
 
 ### Verification and limitations
 
@@ -258,3 +258,12 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - `:app:connectedDebugAndroidTest` passed on the Thor, including secondary display assignment and Diagnostics task isolation. The Gradle connected-test task then uninstalled both test and target packages during cleanup, which removed Somn as a HOME candidate and exposed the prior Argosy preference. Somn was reinstalled and the previously approved default-HOME choice was explicitly restored; future on-device runs must avoid that auto-uninstalling task or perform the same restoration afterward.
 - Injected X/P/Start/T events produced no Somn command, behavior toggle, or Diagnostics launch. Display-targeted touch confirmed the debug Settings page contains `OPEN APPLICATIONS` and `OPEN DIAGNOSTICS`.
 - Repeated physical lower-panel OFF→ON cycles produced OEM mode `0→1→0` and derived state `ON→OFF→ON`. The existing display-4 workspace remained registered, returned visibly with its Applications state preserved, and logical focus remained primary. Somn did not write the OEM mode.
+
+## Native-first secondary Home cleanup (2026-12-02)
+
+- Exact Thor Android 13 framework inspection established stock `SECONDARY_HOME` resolution with `config_useSystemProvidedLauncherForSecondary=false`. Physical Home and a cold reboot both produced framework-owned Somn Home on displays 0 and 4.
+- Removed `MainActivity`'s 900 ms delayed explicit-workspace launch, generation counter, resume bookkeeping, and lifecycle/topology scheduling hooks. Android now exclusively owns native secondary-Home creation while Somn is the selected Home.
+- Preserved `SecondaryWorkspaceActivity` and display-aware `LauncherEntryActivity` routing for the narrow case where the lower display invokes Somn's ordinary launcher icon. Presentation remains available only in ordinary non-HOME app mode.
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed. No install, connected test, or other device action was performed.
+- After `adb install -r`, HOME still resolved to Somn and `dual_screen_display_mode` remained `0`. Waking the lower panel restored `SecondaryHomeActivity` as native display-4 Home without creating `SecondaryWorkspaceActivity`.
+- Final Pass 2 hardware validation traversed the narrow Settings Actions list by controller to its last row; the captured viewport kept `OPEN DIAGNOSTICS` selected and visible. `CLEAR BACKDROP` removed the stored URI, released its persisted permission, and rendered the solid fallback on both displays while preserving the focal point.

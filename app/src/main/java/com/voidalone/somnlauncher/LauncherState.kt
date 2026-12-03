@@ -59,6 +59,34 @@ enum class PageId(val title: String) {
     HOME("HOME"), APPLICATIONS("APPLICATIONS"), SETTINGS("SETTINGS")
 }
 
+enum class SomnSettingsAction {
+    OPEN_APPLICATIONS,
+    CHOOSE_BACKDROP,
+    CLEAR_BACKDROP,
+    FOCAL_LEFT,
+    FOCAL_RIGHT,
+    FOCAL_UP,
+    FOCAL_DOWN,
+    RESET_FOCAL,
+    OPEN_DIAGNOSTICS
+}
+
+internal fun orderedSettingsActions(diagnosticsAvailable: Boolean): List<SomnSettingsAction> =
+    buildList {
+        add(SomnSettingsAction.OPEN_APPLICATIONS)
+        add(SomnSettingsAction.CHOOSE_BACKDROP)
+        add(SomnSettingsAction.CLEAR_BACKDROP)
+        add(SomnSettingsAction.FOCAL_LEFT)
+        add(SomnSettingsAction.FOCAL_RIGHT)
+        add(SomnSettingsAction.FOCAL_UP)
+        add(SomnSettingsAction.FOCAL_DOWN)
+        add(SomnSettingsAction.RESET_FOCAL)
+        if (diagnosticsAvailable) add(SomnSettingsAction.OPEN_DIAGNOSTICS)
+    }
+
+internal fun resolveSettingsAction(index: Int, diagnosticsAvailable: Boolean): SomnSettingsAction? =
+    orderedSettingsActions(diagnosticsAvailable).getOrNull(index)
+
 data class SurfaceState(
     val page: PageId,
     val homeSelection: Int = 0,
@@ -93,6 +121,8 @@ class LauncherState(
         private set
     var secondaryTopology by mutableStateOf(SecondaryTopologySummary())
         private set
+    var backdropSettings by mutableStateOf(BackdropSettings())
+        private set
 
     val secondaryDisplayId: Int? get() = secondaryTopology.candidateDisplayId
     val secondaryDisplayPowerState: SecondaryDisplayPowerState get() = secondaryTopology.candidatePowerState
@@ -111,8 +141,9 @@ class LauncherState(
 
     val secondaryLaunchEligible: Boolean
         get() = secondaryInteractive
-    val settingsActionCount: Int
-        get() = if (diagnosticsAvailable) 2 else 1
+    val settingsActions: List<SomnSettingsAction>
+        get() = orderedSettingsActions(diagnosticsAvailable)
+    val settingsActionCount: Int get() = settingsActions.size
     val canRetryDiscovery: Boolean
         get() = apps.isEmpty() && error != null && !loading
 
@@ -166,6 +197,10 @@ class LauncherState(
 
     fun updateStatus(message: String) {
         status = message
+    }
+
+    fun updateBackdropSettings(settings: BackdropSettings) {
+        backdropSettings = mapBackdropPreferences(settings.uri, settings.focalX, settings.focalY)
     }
 
     fun activate(surface: LauncherSurface) {

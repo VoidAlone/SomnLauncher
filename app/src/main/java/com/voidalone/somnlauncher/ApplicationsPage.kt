@@ -217,7 +217,7 @@ private fun SelectionPane(
     Column(
         modifier
             .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnColors.Panel)
+            .background(SomnBackdropTokens.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f))
             .padding(SomnSpacing.Panel)
     ) {
         Text(
@@ -259,7 +259,7 @@ private fun CompactSelectionBar(
         Modifier
             .fillMaxWidth()
             .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnColors.Panel)
+            .background(SomnBackdropTokens.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f))
             .padding(SomnSpacing.Standard),
         verticalAlignment = Alignment.CenterVertically
     ) {

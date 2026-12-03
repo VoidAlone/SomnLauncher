@@ -2,14 +2,27 @@ package com.voidalone.somnlauncher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 internal fun SettingsPage(
@@ -17,71 +30,181 @@ internal fun SettingsPage(
     surface: LauncherSurface,
     onSelectAndActivate: (Int) -> Unit
 ) {
+    val backdropRendered = LocalSomnBackdropRendered.current
     val selected = state.selection(surface)
-    ResponsiveTwoPane(
-        firstWeight = 1.15f,
-        secondWeight = 1f,
-        first = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-                    .background(SomnColors.Panel)
-                    .padding(SomnSpacing.Screen)
+    val actions = state.settingsActions
+    val listState = rememberLazyListState()
+    LaunchedEffect(selected, actions.size) {
+        if (actions.isNotEmpty()) listState.animateScrollToItem(selected)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= SomnDensityTokens.WideBreakpoint) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
             ) {
-                Text(
-                    "SHELL STATE",
-                    color = SomnColors.Accent,
-                    fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
-                    fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
-                )
-                Spacer(Modifier.height(SomnSpacing.Comfortable))
-                InfoLine("LOGICAL FOCUS", state.logicalFocus.name)
-                InfoLine("SECONDARY DISPLAY", secondaryDisplayLabel(state))
-                InfoLine("SECONDARY SURFACE", secondarySurfaceLabel(state))
-                InfoLine("PRIMARY PAGE", state.page(LauncherSurface.PRIMARY).title)
-                InfoLine("SECONDARY PAGE", state.page(LauncherSurface.SECONDARY).title)
-                Spacer(Modifier.height(SomnSpacing.Panel))
-                Text(
-                    "Configuration persistence is pending. Page and selection state currently live for this launcher session.",
-                    color = SomnColors.MutedText,
-                    fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-                    fontSize = SomnTypographyRoles.Metadata.fontSize
-                )
-            }
-        },
-        second = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-                    .background(SomnColors.Panel)
-                    .padding(SomnSpacing.Screen)
-            ) {
-                Text(
-                    "ACTIONS",
-                    color = SomnColors.Accent,
-                    fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
-                    fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
-                )
-                Spacer(Modifier.height(SomnSpacing.Compact))
-                SelectableAction(
-                    0,
-                    selected,
-                    "OPEN APPLICATIONS",
-                    "Switch this surface",
-                    onSelectAndActivate
-                )
-                if (state.diagnosticsAvailable) {
-                    SelectableAction(
-                        1,
+                Box(Modifier.weight(1.15f)) {
+                    SettingsStatusPanel(state, backdropRendered, Modifier.fillMaxWidth())
+                }
+                Box(Modifier.weight(1f)) {
+                    SettingsActionsPanel(
+                        state,
+                        actions,
                         selected,
-                        "OPEN DIAGNOSTICS",
-                        "Display and input probe",
+                        backdropRendered,
+                        Modifier.fillMaxWidth(),
+                        listState,
                         onSelectAndActivate
                     )
                 }
             }
+        } else {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
+            ) {
+                CompactSettingsStatusPanel(state, backdropRendered, Modifier.fillMaxWidth())
+                SettingsActionsPanel(
+                    state,
+                    actions,
+                    selected,
+                    backdropRendered,
+                    Modifier.weight(1f).fillMaxWidth(),
+                    listState,
+                    onSelectAndActivate
+                )
+            }
         }
-    )
+    }
+}
+
+@Composable
+private fun CompactSettingsStatusPanel(
+    state: LauncherState,
+    backdropRendered: Boolean,
+    modifier: Modifier
+) {
+    Row(
+        modifier
+            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .padding(horizontal = SomnSpacing.Comfortable, vertical = SomnSpacing.Small),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "STATE",
+            color = SomnColors.Accent,
+            fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
+            fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
+        )
+        Spacer(Modifier.width(SomnSpacing.Comfortable))
+        Text(
+            "DISPLAY ${secondaryDisplayLabel(state)} • " +
+                "${if (state.backdropSettings.uri == null) "SOLID" else "IMAGE"} • " +
+                "FOCAL %.2f, %.2f".format(state.backdropSettings.focalX, state.backdropSettings.focalY),
+            modifier = Modifier.weight(1f),
+            color = SomnColors.PrimaryText,
+            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+            fontSize = SomnTypographyRoles.Metadata.fontSize,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun SettingsStatusPanel(
+    state: LauncherState,
+    backdropRendered: Boolean,
+    modifier: Modifier
+) {
+    Column(
+        modifier
+            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .padding(SomnSpacing.Screen)
+    ) {
+        Text(
+            "SHELL STATE",
+            color = SomnColors.Accent,
+            fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
+            fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
+        )
+        Spacer(Modifier.height(SomnSpacing.Comfortable))
+        InfoLine("LOGICAL FOCUS", state.logicalFocus.name)
+        InfoLine("SECONDARY DISPLAY", secondaryDisplayLabel(state))
+        InfoLine("SECONDARY SURFACE", secondarySurfaceLabel(state))
+        InfoLine("PRIMARY PAGE", state.page(LauncherSurface.PRIMARY).title)
+        InfoLine("SECONDARY PAGE", state.page(LauncherSurface.SECONDARY).title)
+        InfoLine("BACKDROP", if (state.backdropSettings.uri == null) "SOLID" else "STATIC IMAGE")
+        InfoLine(
+            "FOCAL POINT",
+            "%.2f, %.2f".format(state.backdropSettings.focalX, state.backdropSettings.focalY)
+        )
+        Spacer(Modifier.height(SomnSpacing.Panel))
+        Text(
+            "Backdrop URI and normalized focal point persist across launcher sessions. Display IDs and shell navigation remain runtime state.",
+            color = SomnColors.MutedText,
+            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+            fontSize = SomnTypographyRoles.Metadata.fontSize
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionsPanel(
+    state: LauncherState,
+    actions: List<SomnSettingsAction>,
+    selected: Int,
+    backdropRendered: Boolean,
+    modifier: Modifier,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onSelectAndActivate: (Int) -> Unit
+) {
+    Column(
+        modifier
+            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .padding(SomnSpacing.Screen)
+    ) {
+        Text(
+            "ACTIONS",
+            color = SomnColors.Accent,
+            fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
+            fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
+        )
+        Spacer(Modifier.height(SomnSpacing.Compact))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            state = listState
+        ) {
+            itemsIndexed(actions) { index, action ->
+                val (title, detail) = settingsActionCopy(action, state.backdropSettings)
+                SelectableAction(
+                    index,
+                    selected,
+                    title,
+                    detail,
+                    onSelectAndActivate
+                )
+            }
+        }
+    }
+}
+
+private fun settingsActionCopy(
+    action: SomnSettingsAction,
+    settings: BackdropSettings
+): Pair<String, String> = when (action) {
+    SomnSettingsAction.OPEN_APPLICATIONS -> "OPEN APPLICATIONS" to "Switch this surface"
+    SomnSettingsAction.CHOOSE_BACKDROP -> "CHOOSE BACKDROP" to "Select one static image"
+    SomnSettingsAction.CLEAR_BACKDROP -> "CLEAR BACKDROP" to
+        if (settings.uri == null) "Solid fallback already active" else "Return to solid fallback"
+    SomnSettingsAction.FOCAL_LEFT -> "FOCAL X −" to "Bias horizontal crop left"
+    SomnSettingsAction.FOCAL_RIGHT -> "FOCAL X +" to "Bias horizontal crop right"
+    SomnSettingsAction.FOCAL_UP -> "FOCAL Y −" to "Bias vertical crop up"
+    SomnSettingsAction.FOCAL_DOWN -> "FOCAL Y +" to "Bias vertical crop down"
+    SomnSettingsAction.RESET_FOCAL -> "RESET FOCAL POINT" to "Center at 0.50, 0.50"
+    SomnSettingsAction.OPEN_DIAGNOSTICS -> "OPEN DIAGNOSTICS" to "Display and input probe"
 }
