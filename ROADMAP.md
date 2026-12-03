@@ -14,8 +14,8 @@ The first vertical slice can:
 - Launch activities onto a requested display.
 - Isolate secondary launch tests from the launcher's task.
 - Expose the original display/input diagnostics screen from Settings in debuggable builds only.
-- Render an independent finite Home → Applications → Settings page deck on each surface.
-- Offer responsive narrow/wide/short-wide application layouts and touch page tabs.
+- Render an independent finite Home → Applications → Settings page deck on each surface. This is the current implementation baseline; the next pass replaces its fixed Home-page assumption with ordered spaces and per-surface anchors.
+- Offer responsive narrow/wide/short-wide application layouts and touch page tabs. The next visual pass will replace the vertically expensive tab/header/status/footer stack with lighter spatial-shell chrome.
 
 Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` is the native `SECONDARY_HOME`. Exact Android 13 framework inspection found stock secondary-Home resolution with `config_useSystemProvidedLauncherForSecondary=false`; physical Home and a cold reboot both confirmed that Android automatically gives Somn true Home tasks on displays 0 and 4. `MainActivity` therefore does not launch a delayed explicit lower workspace. A separate single-task `SecondaryWorkspaceActivity` remains only for lower-display `LAUNCHER`/icon-entry compatibility. All hosts share one Compose/session state. `Presentation` remains ordinary non-HOME fallback only.
 
@@ -29,59 +29,59 @@ Pass 2 stabilization is implemented and validated on Thor: Android key normaliza
 
 Somn now uses `com.voidalone.somnlauncher` as both its Android application ID and Kotlin namespace. The Thor migration is complete: the new package was installed side-by-side, explicitly selected as HOME with user approval, validated across both displays, and the legacy app/test packages were removed with user approval. Existing legacy app data did not migrate.
 
-## Product model: pages and physical surfaces
+## Product model: spaces, anchors, and physical surfaces
 
 Somn should support ordinary single-screen phones, controller handhelds, and dual-screen devices through the same conceptual model.
 
-### Logical pages
+### Logical spaces
 
-A **page** is a launcher workspace or module view, not an Android `Activity` and not a physical display. Candidate pages include:
+A **space** is a launcher-owned peer environment, not an Android `Activity`, Android task workspace, or physical display. Candidate spaces include:
 
-- Home
+- Ambient
 - Applications
-- Search
-- Feed or system information
-- Widgets
 - Files
-- Settings
-- Optional ROM and Steam pages
+- Settings/System
+- Optional ROM/Games, Music, and Steam libraries
 
-On a single-screen device, directional gestures or semantic navigation commands move between pages. This can resemble Smart Launcher's directional screens without copying its exact layout. Touch swipes, controller commands, and keyboard commands should invoke the same semantic page-navigation operations.
+Search, inspectors, context commands, and other feature-local views do not automatically become peer spaces. They remain inside or over the space that owns them unless a later product decision establishes an independent top-level role.
 
-The page arrangement does not have to be a simple linear carousel. It may eventually be represented as a small directional graph—for example, Apps below Home, Search to the left, and Widgets to the right. The initial implementation should remain simpler until the desired navigation map is clear.
+Each logical surface has an ordered, bounded list of enabled stable space IDs, one current space, and one configured Home anchor. Shoulder buttons, keyboard commands, touch navigation, a persistent or summonable navigator, and a future overview must all project the same order. Alternative visual layouts may render that topology differently without changing its meaning.
+
+Home is a semantic return command rather than a mandatory `HOME` space. From another space it returns only the targeted logical surface to its anchor. At the anchor it dismisses transient or nested state and restores the anchor's canonical landing presentation; further Home actions are harmless. Back unwinds only local depth and is consumed at a space root rather than moving laterally.
+
+The first implementation remains deliberately simple and clamped rather than wrapping. Users may eventually reorder enabled spaces and choose an anchor per logical surface. Configuration stores stable identities by `PRIMARY`/`SECONDARY`, never list positions, enum ordinals, or Android display IDs.
 
 ### Physical surfaces
 
-A **surface** is a place where Somn can render a page:
+A **surface** is a place where Somn can render a space:
 
 - Primary display
 - Secondary display, when available
 - Potentially another external display in the future
 
-Page state should be independent from display IDs. Android display IDs are runtime details and may change.
+Each surface is fundamentally autonomous and complete. It retains its own order, anchor, current space, feature-local state, and history. Showing the same space independently on two displays is allowed and does not imply synchronized query, selection, or scroll state.
 
-On a single-screen device, only the primary surface exists. Future dual-screen configuration may support:
+An available idle surface may temporarily become a **companion presentation** for the focused surface. It may show relevant identity, actions, preview, artwork, queue, or operation progress, but:
 
-- **Companion page:** Pin Apps, Search, system information, or another page beside the primary workspace.
-- **Redundant Home:** Render the Home page on both displays.
-- **Mirrored state:** Show the same page and synchronized selection on both displays.
-- **Independent workspace:** Give each display its own current page, navigation history, and selection.
-- **Context panel:** Show details or commands related to the primary selection.
-- **Hidden:** Leave the secondary surface unused or reveal the OEM/default secondary home.
+- Every workflow and action remains available on one display.
+- Companion presentation does not mutate the borrowed surface's underlying navigation state or anchor.
+- Automatic assistance never commandeers focused, touched, navigated, or otherwise active work.
+- Turning a display OFF removes convenience, not capability or essential state.
+- Explicit linked two-screen experiences are exceptional and define a coherent single-screen collapse.
 
-“Redundant Home” and “mirrored state” are potentially different. Redundant Home might allow each display to select different Home items, while mirroring implies synchronized state. This should become an explicit setting rather than an accidental implementation detail.
+The initial spatial-shell pass implements independent surfaces only. Context actions are designed locally first; companion projection follows later from established behavior rather than driving the first abstraction.
 
 ### Logical focus
 
-Only one Somn surface receives controller commands at a time, represented by explicit logical focus. Switching logical focus does not require Android to move window focus while Somn owns both surfaces.
+Only one Somn surface receives controller commands at a time, represented by explicit logical focus. Switching logical focus does not require Android to move window focus while Somn owns both surfaces. Passive companion updates do not transfer focus.
 
-Touching a surface should normally activate that surface logically. Hiding or losing a secondary surface must return logical focus to primary so input cannot target an invisible page.
+Touching an autonomous surface should normally activate that surface logically. A future interactive companion may transfer focus only through explicit touch or semantic input; merely rendering information does not. Hiding or losing a secondary surface must return logical focus to primary so input cannot target an invisible space.
 
 When a third-party application owns Android focus, Somn cannot assume it will continue receiving controller input.
 
 ## Product direction: integrated local and self-hosted libraries
 
-Somn is intended to feel like a cohesive appliance console, not a launcher that opens a collection of unrelated frontend apps. Local content and self-hosted services should be first-class data sources behind small, purpose-built Somn pages.
+Somn is intended to feel like a cohesive appliance console, not a launcher that opens a collection of unrelated frontend apps. Local content and self-hosted services should be first-class data sources behind small, purpose-built Somn spaces.
 
 Examples:
 
@@ -117,7 +117,7 @@ Initial layout classes can be simple:
 
 Important requirements:
 
-- Preserve current page, selection, and logical focus across rotation and Activity recreation.
+- Preserve current space, space-local selection, and logical focus across rotation and Activity recreation.
 - Query display-specific metrics for secondary surfaces rather than reusing primary metrics.
 - Keep controls reachable by touch and controller in every layout.
 - Avoid hard-coded Thor dimensions even though the Thor is the primary validation device.
@@ -137,7 +137,7 @@ Important requirements:
 - [x] Make an OFF, unavailable, or absent secondary surface force logical focus to primary.
 - [x] Keep physical state separate from logical focus: Y/F changes focus only while the secondary display is ON and a Somn surface is present.
 - [x] Route ordinary launcher-icon starts by runtime launch display, with a transparent entry activity and no launcher-default changes.
-- [x] Centralize Back policy: nested surfaces return Home; primary Home and both secondary roots consume Back; ordinary non-default app mode may exit at its Home root.
+- [x] Centralize the fixed-deck Back policy: nested surfaces return Home; primary Home and both secondary roots consume Back; ordinary non-default app mode may exit at its Home root. Pass 3 deliberately supersedes the app-local cross-space behavior while retaining host containment.
 - [x] Distinguish controller-B/Escape semantic Back from Android host Back: semantic Back follows Somn logical focus, while dispatch-key `KEYCODE_BACK`, dispatcher, and predictive Back follow and focus the eligible physical host surface.
 - [x] Give primary Home, native secondary Home, explicit workspace, and Diagnostics distinct reusable task identities; reject malformed secondary-Home starts on display 0.
 - [x] Physically confirm Back containment and that Home is framework-routed to Somn rather than consumed by app-local input handling.
@@ -157,25 +157,32 @@ Important requirements:
 - [ ] Treat physical Home interception as optional future work; the containment pass intentionally adds no AccessibilityService, global Home interception, watchdog, or default-changing behavior.
 - [ ] If Somn implements global input, distinguish Somn logical focus from the Thor's OEM controller-focus route and avoid pretending an app-local state change reroutes system input.
 
-### Milestone 2B — Page and surface foundation
+### Milestone 2B — Space and surface foundation
 
-- [x] Introduce a small `PageId`/page-state model without a plugin framework.
-- [x] Separate current page from physical display assignment.
+- [x] Introduce a small `PageId`/page-state model without a plugin framework as the first finite-deck implementation.
+- [x] Separate the current page from physical display assignment.
 - [x] Give primary and secondary surfaces explicit page and page-local selection state.
-- [x] Implement a minimal page switcher with useful Home, Applications, and Settings pages.
-- [x] Start with a finite, clamped Home → Applications → Settings deck; wrapping/rolling pages remain an open future policy.
-- [x] Map shoulders, keyboard brackets, and touch tabs to shared semantic previous/next/direct page operations.
-- [ ] Add horizontal swipe after a direction-lock gesture can be proven not to steal vertical app-list scrolls or clicks.
-- [ ] Add configurable secondary modes incrementally, starting with companion page and redundant Home.
-- [ ] Preserve page state when a secondary display appears, disappears, or rotates.
+- [x] Implement a minimal clamped Home → Applications → Settings switcher and map shoulders, keyboard brackets, and touch tabs to shared semantic operations.
+- [ ] Replace the fixed conceptual deck with stable built-in `SpaceId` values and one explicit Compose host; Home becomes a command rather than a required space ID.
+- [ ] Add independent ordered space configuration and Home anchor for logical `PRIMARY`/`SECONDARY`, with deterministic repair for missing, disabled, unknown, duplicate, or empty configuration.
+- [ ] Preserve shared feature data while giving each logical surface independent current space and space-local selection/query/navigation state.
+- [ ] Implement targeted Home-to-anchor and anchor-normalization behavior without resetting the other surface.
+- [ ] Replace cross-space Back-to-Home with local Back unwinding; consume Back at a space root while preserving the explicit ordinary-app exit case.
+- [ ] Add a sparse Ambient space without metrics-dashboard filler.
+- [ ] Replace permanent header/tab/status/footer rows with compact spatial chrome and transient/contextual status presentation.
+- [ ] Add horizontal swipe only after direction locking can be proven not to steal vertical lists, clicks, carousels, previews, or sliders.
+- [ ] Preserve space state when a secondary display appears, disappears, or rotates.
 - [x] Add a semantic Context/Commands action mapped to the Thor square button (`KEYCODE_BUTTON_SELECT`); the command-panel UI remains intentionally pending.
 - [ ] Use the context action for selection-specific operations rather than making it another confirm button.
+- [ ] Design context actions for one-screen completeness before projecting them onto an opted-in idle companion surface.
 
 ### Milestone 2C — Responsive shell and visual language
 
-- [ ] Define spacing, typography, color, border, selection, and command-hint tokens.
-- [ ] Build reusable Somn panel, list-row, status-bar, module-navigation, and command-bar components.
+- [x] Define initial semantic spacing, typography, color, border, selection/focus, backdrop, and command-hint tokens.
+- [x] Split shell chrome, Home, Applications, Settings, shared primitives, and responsive layout into focused files without changing behavior.
 - [x] Implement initial narrow, wide, and short-wide Compose layouts without a fixed-width application side pane.
+- [ ] Introduce a Compose `SomnTheme`/semantic design-system access layer as multiple selectable themes become real; do not mix theme with shell-layout or navigation policy.
+- [ ] Compare content bounds and visible application rows before and after the spatial-shell chrome reduction.
 - [ ] Add application icons with asynchronous loading and a small cache.
 - [ ] Keep animation restrained and tied to navigation or state changes.
 - [ ] Test touch targets without turning the interface into oversized Material card soup.
@@ -191,19 +198,21 @@ Important requirements:
 - [ ] Handle multiple launcher activities from one package clearly.
 - [ ] Consider work profiles and additional users after current-user behavior is stable.
 
-#### Home
+#### Ambient and spatial shell
 
-- [ ] Favorites and shortcuts.
-- [ ] Time, battery, network, and storage information.
-- [ ] Recent or resumed applications where Android permits useful access.
-- [ ] Wallpaper integration.
+- [ ] Let Ambient remain deliberately sparse; backdrop, restrained identity, or a clock are sufficient without dashboard cards.
+- [ ] Support static app-rendered backdrops now and evaluate procedural hypnagogic visuals, animation, and a separate system-live-wallpaper mode only as explicit future work.
+- [ ] Add persisted per-surface enabled order and Home anchor after the hardcoded spatial model is validated on hardware.
+- [ ] Add a compact direct navigator and later a zoomed-out overview as two presentations of the same ordered spaces.
+- [ ] Keep recents, launch history, system notifications, and Android task switching outside Ambient unless a concrete launcher-owned workflow emerges.
 
 #### Settings
 
-- [ ] Secondary-display mode and pinned page.
+- [ ] Per-surface enabled spaces, order, and Home anchor.
+- [ ] Independent versus assist-when-idle secondary behavior after companion presentation exists.
 - [ ] Input bindings and repeat behavior.
 - [ ] Light/dark appearance and primary/secondary theme colors.
-- [ ] Module/page visibility.
+- [ ] Space visibility and tightly scoped shell-layout choices.
 - [ ] Orientation preferences where Android permits them.
 
 #### Files
@@ -238,27 +247,42 @@ Important requirements:
 
 ## Persistence and engineering work
 
-- [ ] Add DataStore when there are settings worth persisting.
-- [ ] Persist favorites, bindings, page arrangement, secondary mode, and theme choices.
+- [x] Add one application-context Preferences DataStore for implemented appearance state, beginning with backdrop URI and focal point.
+- [ ] Extend the existing preferences path to stable per-logical-surface space order and anchor after the spatial model is validated.
+- [ ] Persist favorites, bindings, assist policy, theme, and shell-layout choices only as those features become real.
 - [ ] Restore useful state after process death without restoring invalid display IDs.
 - [x] Replace ad-hoc package refresh with a process-scoped `LauncherApps.Callback`, debounced generation authority, and retryable discovery.
-- [x] Add unit tests for semantic input normalization/deduplication, touch/controller continuation, selection, page navigation, and focus invariants.
+- [x] Add unit tests for semantic input normalization/deduplication, touch/controller continuation, selection, fixed-deck navigation, and focus invariants.
+- [ ] Add unit tests for independent space orders/anchors, targeted Home, local Back, clamped movement, and malformed persisted-configuration repair.
 - [ ] Add targeted device tests for display assignment and task isolation where practical.
 - [x] Keep Diagnostics available only from Settings in debuggable builds; retain structured logging.
 - [ ] Avoid new Gradle modules until code size or dependency boundaries provide a concrete reason.
 
 ## Near-term design questions
 
-- What is the initial directional page map on a single display?
-- Should page navigation wrap at boundaries?
-- Does redundant Home synchronize selection, or only page content?
-- Does showing the secondary tray also focus it, or are visibility and focus always separate commands?
-- When an application runs on primary, should secondary remain an interactive touch tray, a passive context panel, or configurable between both?
-- Should each physical surface remember its last page when the secondary display disconnects and returns?
-- How should portrait Home differ from short-wide handheld Home without feeling like two unrelated launchers?
-- Which module owns system-wide search, and should search appear as a page, overlay, or both?
+- What is the smallest spatial navigator that remains obvious on both wide primary and narrow secondary viewports without rebuilding the old chrome stack?
+- Which parts of an anchor space count as transient/nested state for the second Home press, and which useful query/selection state should survive?
+- Should touching a future interactive companion transfer logical focus immediately, or first pin/convert it into an autonomous view?
+- What explicit idle condition permits assist-when-idle without making a surface feel commandeered?
+- Should each logical surface restore its last current space after process death, or always begin at its configured anchor?
+- How should an Ambient presentation respond to input without becoming a hidden extra navigation layer?
+- Which space owns shell-wide search, and should search appear as a space, overlay, or both?
 
-## Recommended immediate implementation (historical; superseded)
+## Recommended immediate implementation
+
+The next implementation pass is the spatial-shell foundation defined in [UI_REWORK_PLAN.md](UI_REWORK_PLAN.md):
+
+1. Capture primary/secondary visual and viewport baselines.
+2. Introduce stable spaces, per-surface hardcoded order/anchor, targeted Home, local Back, and focused unit coverage without redesigning the UI.
+3. Review the behavior-only diff.
+4. Add Ambient and replace the current vertically expensive shell chrome with a compact spatial navigator and contextual/transient status presentation.
+5. Validate both native Home surfaces, logical focus, controller/keyboard/touch parity, OFF→ON restoration, and content bounds on Thor.
+6. Proceed to Applications search/icons/viewport fundamentals only after the shell geometry is stable.
+7. Add persisted order/anchor editing later through the existing DataStore and Settings path.
+
+Context menus, companion projection, Files/Games implementations, new bindings, and speculative plugin or Gradle-module architecture remain outside this pass.
+
+## Original recommended implementation (historical; superseded)
 
 The next implementation pass should focus on Milestones 2A and the smallest part of 2B:
 

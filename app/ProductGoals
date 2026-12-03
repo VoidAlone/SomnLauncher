@@ -22,17 +22,25 @@ The interface should be TUI-inspired, not a literal terminal. Use clean typograp
 
 ## Core Functionality
 
-The shell should provide a small collection of integrated modules:
+The shell should provide a small collection of integrated spaces:
 
-- **Home:** Wallpaper, favorites, shortcuts, and basic system information.
+- **Ambient (optional):** A deliberately quiet resting space for a static or procedural visual treatment. It is not required to justify itself with dashboard content.
 - **Applications:** Installed application discovery, organization, search, and launching.
 - **Files:** Filesystem navigation, basic file operations, and opening files with associated applications.
-- **ROMs (optional):** Local ROM discovery, emulator associations, metadata, and RomM integration.
+- **ROMs or Games (optional):** Local ROM discovery, emulator associations, metadata, collections, and RomM integration.
 - **Music (optional):** A focused local and self-hosted music library with playback, Jellyfin-compatible service integration, and explicit local downloads.
 - **Steam (optional):** Library browsing and integration with compatible game-launching or streaming applications.
-- **Settings:** Appearance, input bindings, module visibility, and display configuration.
+- **Settings/System:** Somn appearance, input, space, and display configuration plus deliberate links or actions for Android-owned behavior.
 
-Optional modules should be entirely disableable. The launcher must remain useful without any gaming integrations.
+Spaces marked optional should be entirely disableable. The launcher must remain useful without Ambient or any gaming integration. Somn should not advertise an empty placeholder as a space before that feature has real behavior.
+
+## Spatial Shell and Home
+
+Somn is an ordered environment of launcher-owned spaces rather than a dashboard with several subordinate pages. Each logical surface has its own enabled spaces, bounded order, current space, and configurable Home anchor. Shoulder buttons, touch gestures, direct navigation controls, and a future overview are complementary projections of that same order rather than separate navigation systems.
+
+Home is a navigation guarantee, not a required content space. Invoking Home on a logical surface returns that surface to its configured anchor. Invoking Home while already at the anchor restores that space's canonical landing state by dismissing transient or nested UI; further Home invocations are harmless. Back unwinds only the current space's local depth and is consumed at that space's root rather than moving laterally between peer spaces.
+
+A user may choose Applications, Ambient, or another enabled space as a surface's anchor. Configuration must refer to stable space identities rather than list positions or runtime display IDs. If an anchor becomes unavailable, Somn must choose a deterministic enabled fallback.
 
 ## Integrated Appliance Modules
 
@@ -46,7 +54,7 @@ Examples include:
 - A music library that combines local files, self-hosted browsing, playback, caching, and explicit offline downloads.
 - Contextual secondary-display views for artwork, metadata, queues, downloads, or launch controls.
 
-Prefer one integrated application and shared shell over a collection of visibly separate frontend applications. Feature code may be organized into internal packages or Gradle library modules when useful, but modules should share Somn's navigation, design system, semantic input, settings, and display model.
+Prefer one integrated application and shared shell over a collection of visibly separate frontend applications. Feature code should begin as focused Kotlin packages and files inside the application. Extract a Gradle library module only when a concrete dependency, reuse, build, or visibility boundary justifies its overhead. Spaces must share Somn's navigation, design system, semantic input, settings, and display model.
 
 Service integrations must remain optional. Local functionality should continue working without a server wherever practical. Store credentials locally and securely, avoid mandatory vendor accounts, make network and download activity understandable to the user, and introduce background services only for concrete functions such as active media playback or user-requested downloads.
 
@@ -56,9 +64,11 @@ Every operation available through touch must also be accessible through a contro
 
 Separate physical input events from semantic commands. Maintain logical selection, navigation, and panel focus explicitly in application state rather than relying exclusively on Android's native focus traversal.
 
-Support single-screen and dual-screen devices through the same architecture. The secondary display should optionally function as an application tray, contextual information panel, settings interface, or independent module workspace.
+Support single-screen and dual-screen devices through the same architecture. Every workflow must remain complete on one display. Either surface may independently show any enabled space and retain its own order, anchor, selection, and local history.
 
-Users should be able to toggle the tray and switch logical focus between displays using configurable controller bindings. Within the launcher, switching logical focus should not require transferring Android window focus.
+An available idle surface may temporarily act as a companion to the focused surface by showing relevant identity, actions, previews, artwork, or operation progress. Companion presentation is optional enhancement: it must not mutate the borrowed surface's underlying navigation state, displace active work, or make an action unavailable when that display is off. Explicit linked two-screen presentations may exist for particular features, but each must define a coherent single-screen collapse.
+
+Users should be able to switch logical focus between displays using configurable controller bindings. Future companion pin/dismiss controls must remain distinct from focus transfer. Within the launcher, switching logical focus should not require transferring Android window focus.
 
 Respect Android's actual input and display restrictions. Do not assume privileged access or promise global controller interception while third-party applications have focus.
 
@@ -69,16 +79,20 @@ Keep customization intentionally limited:
 - Primary and secondary theme colors.
 - Static, animated, or live wallpaper.
 - Light and dark appearance.
-- Optional modules and secondary-display behavior.
+- Enabled spaces, per-surface order, and per-surface Home anchor.
+- Independent or assist-when-idle secondary-display behavior.
+- Optional modules and tightly scoped shell-layout choices.
 - Configurable input bindings.
 
-Derive interface colors and component styling from a cohesive design system. Preserve the launcher's visual identity across themes.
+Derive interface colors and component styling from a cohesive design system. Preserve the launcher's visual identity across themes. Themes control semantic color, typography, borders, spacing, and focus treatment; they do not silently change space ordering, Home behavior, input semantics, or feature state. Alternative rails, lists, or other spatial-navigation presentations are shell layouts over the same model rather than unrelated launcher implementations.
 
 ## Architecture and Development Philosophy
 
 Use native Kotlin, Jetpack Compose, and standard Android APIs. Prefer explicit state, simple data structures, reusable UI primitives, and straightforward control flow.
 
 Keep platform-specific display management, input handling, application discovery, and storage access separate from presentation logic.
+
+Treat each built-in space as an understandable feature boundary: immutable UI state, focused state-handling logic, composable rendering functions, and explicit events into the shared shell or Android-effect owner. Prefer one obvious composition point for the closed set of first-party spaces over abstract page base classes, runtime registries, reflection, or dynamic plugins.
 
 Avoid premature abstraction, dependency injection frameworks, unnecessary Gradle modules, excessive interfaces, and speculative plugin architectures. Introduce dependencies and architectural layers only when they solve an existing problem.
 
@@ -95,6 +109,10 @@ Avoid:
 - Touch-only controls or implicit focus changes.
 - Feature bloat, mandatory accounts, telemetry, and unnecessary background services.
 - Generic web-dashboard interfaces, sprawling service clients, and integrations that merely expose every remote API operation.
+- Permanent dependence on a second display for commands or information required to complete a workflow.
+- Automatically commandeering a surface on which the user is actively working.
+- Filling an available display with irrelevant metrics, tips, or duplicated cards merely because pixels are available.
+- Themes that unexpectedly alter navigation behavior or feature semantics.
 - Overengineering functionality that could be implemented directly.
 
 Prioritize responsiveness, consistency, readability, and utility.

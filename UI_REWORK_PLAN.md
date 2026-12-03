@@ -4,25 +4,30 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 
 ## Settled product constraints
 
-- **Home is Now/System, not Resume.** It should communicate current time and useful Somn/device state. It is not a recent-apps or resume surface.
-- Do not add launch history or a process monitor.
-- Home starts as one fixed viewport with no subtabs.
-- Launcher activities remain opaque. A later pass may render an app-owned static backdrop and scrim; Somn will not depend on transparent activities or live wallpaper showing through.
+- **Home is a command and guarantee, not a mandatory dashboard space.** It returns the targeted logical surface to that surface's configured anchor; when already there, it restores the anchor space's canonical landing state.
+- Somn is an ordered environment of launcher-owned spaces. Each logical `PRIMARY`/`SECONDARY` surface has an independent enabled order, current space, anchor, and space-local state. Runtime display IDs remain outside persisted configuration.
+- Back unwinds transient or nested UI inside the current space and is consumed at that space's root. It does not move laterally between peer spaces.
+- Global space navigation is finite and initially clamped. L1/R1, keyboard brackets, direct touch navigation, and future gestures or overview must operate on the same per-surface order.
+- Every space and workflow must remain complete on one display. An idle second surface may later present revocable companion information or actions, but companion presentation must never be required or commandeer active work.
+- Do not add launch history, a process monitor, or dashboard filler merely to occupy Home or a second display.
+- Launcher activities remain opaque and render the app-owned `SomnBackdrop`; Somn does not depend on transparent activities or live wallpaper showing through. Animated or system live-wallpaper modes remain separate future work.
 - The current terminal-style interface remains available as a theme rather than being discarded.
+- Theme controls semantic visual treatment. Navigation rail/list placement is a shell-layout concern, while enabled spaces, order, and anchor are user configuration.
 - Applications is list-first.
 - Settings contains Somn settings only, not a generic Android settings replacement.
-- Tile mode, X/P, Start/T, and repeated Home behavior are deferred. Existing normalized but unbound input remains unbound.
+- Only spaces backed by real behavior should be exposed. Ambient, Applications, and Settings are sufficient for the first spatial-shell pass; Files, Games, and other optional spaces follow their actual implementations.
+- Tile mode, X/P, and Start/T remain deferred. Existing normalized but unbound input remains unbound.
 
 ## Pass sequence
 
-### Pass 0 — Behavior contracts and plan
+### Pass 0 — Behavior contracts and plan (completed baseline)
 
-- Preserve the current surface/page state, page-local selection, logical-focus, touch activation, application-launch targeting, and Home/Back containment contracts before visual work.
-- Preserve controller and keyboard semantics: directional selection, existing page controls, A/Enter confirm, and Y/F logical focus.
-- Record the UI direction, pass boundaries, explicit deferrals, and validation safety notes here.
-- Do not bind normalized X/P or Start/T input, add repeated Home behavior, or change launcher/task/display policy as part of the UI rework.
+- Preserved the then-current surface/page state, page-local selection, logical-focus, touch activation, application-launch targeting, and Home/Back containment contracts before visual work.
+- Preserved controller and keyboard semantics: directional selection, existing page controls, A/Enter confirm, and Y/F logical focus.
+- Recorded the original UI direction, pass boundaries, explicit deferrals, and validation safety notes here.
+- Did not bind normalized X/P or Start/T input, add repeated Home behavior, or change launcher/task/display policy. The deliberate Pass 3 spatial-shell revision now supersedes only the fixed page/Home/Back assumptions.
 
-### Pass 1 — UI foundation
+### Pass 1 — UI foundation (completed)
 
 - Split the monolithic launcher screen into shell chrome, Home, Applications, Settings, shared primitives, responsive layout, and semantic design-token files.
 - Extract semantic color, typography-role, spacing/density, border, selection/focus, and backdrop/scrim placeholder tokens.
@@ -30,7 +35,7 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 - Add a reusable wide/narrow primitive only where it removes real repetition; do not introduce modules, dependencies, persistence, or speculative UI frameworks.
 - Treat before/after visual-baseline comparison, including Thor screenshots, as part of review. Unintentional density, typography, chrome, or viewport changes are regressions.
 
-### Pass 2 — Backdrop
+### Pass 2 — Backdrop (completed)
 
 - Let the user select one static image through the Storage Access Framework and retain durable URI access where the provider permits it.
 - Introduce the small DataStore needed to persist the selected URI and implemented appearance settings; do not persist runtime display IDs.
@@ -39,13 +44,34 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 - Apply page-specific scrims/strength so Home can expose more of the image while Applications and Settings preserve contrast for dense content, focus, and selection.
 - Defer blur, animation, parallax, system-wallpaper passthrough, transparent activities, and live-wallpaper integration.
 
-### Pass 3 — Home Now/System
+### Pass 3 — Spatial shell and Ambient
 
-- Replace the shortcut-oriented Home composition with one fixed Now/System viewport; do not add Home subtabs.
-- V1 trustworthy candidates are clock/date, battery and charging state, network connectivity, overall memory, storage, uptime, thermal state where supported, and secondary-panel state.
-- Prefer omission or an explicit unavailable state over guessed, stale, privileged, or misleading metrics.
-- Make no CPU-monitoring promise: do not add CPU usage, process lists, frequency dashboards, or a process monitor merely to fill the page.
-- Do not add Resume, recents, launch history, favorites, or repeated Home behavior in this pass.
+Implement this pass as two separately reviewable changes: model/behavior first, then shell presentation.
+
+#### Pass 3A — Space model and Home contract
+
+- Replace the fixed conceptual `PageId` deck with stable built-in space identities and one explicit composition point. Home becomes a semantic command rather than a required `HOME` identity.
+- Add a simple per-logical-surface configuration containing an ordered list of enabled space IDs and an anchor ID. Store configuration by `PRIMARY`/`SECONDARY`, never by runtime display ID or enum ordinal.
+- Begin with hardcoded validated defaults rather than building the configuration editor at the same time:
+  - Primary: Ambient → Applications → Settings; anchor Ambient.
+  - Secondary: Applications → Ambient → Settings; anchor Applications.
+- Keep shared feature data shared while retaining independent space-local query, selection, and navigation state for each logical surface.
+- Make previous/next/direct space navigation consume the configured order. Keep boundaries clamped and make malformed, missing, or disabled anchors choose a deterministic enabled fallback.
+- Implement targeted Home behavior: move a non-anchor surface to its anchor; when already at the anchor, dismiss that space's transient or nested state; then remain idempotent. Do not reset the other surface.
+- Drive native Home behavior from Android's framework-delivered Home/secondary-Home re-entry for the receiving host. Do not add global Home interception, Accessibility, a watchdog, or launcher/task-policy changes.
+- Change Back from the old cross-page return-to-Home rule to local unwinding only. Back at a top-level space remains contained, except ordinary non-default app mode may retain its explicit exit behavior.
+- Organize touched code incrementally into shell and feature-focused Kotlin files/packages. Do not add a page inheritance hierarchy, runtime plugin registry, Navigation Compose graph, dependency-injection framework, ViewModel per space, or new Gradle module.
+- Add focused state tests for independent orders, anchors, current spaces, selections, clamped navigation, targeted Home, local Back, disabled-anchor repair, and secondary loss/focus invariants before visual changes.
+
+#### Pass 3B — Chrome reduction and Ambient
+
+- Add a deliberately sparse Ambient space that renders the configured backdrop or opaque fallback without inventing a metrics dashboard. Any identity copy or clock must remain subordinate to the resting visual rather than justify the space with cards.
+- Replace the current permanent header, page-tab row, status row, spacers, and command footer with substantially lighter shell chrome. Keep the current space and logical-focus target unmistakable without spending multiple rows on diagnostic prose.
+- Provide one responsive spatial navigator over the configured order. A bottom strip, compact rail, or narrow alternative may vary by layout, but every presentation must expose the same current space and ordering.
+- Move routine status text to transient or contextual presentation rather than reserving a permanent full-width row. Move command education to an explicit help/overview treatment or concise contextual hints rather than an always-visible footer.
+- Preserve opaque composition, touch reachability, controller/keyboard parity, and visible focus. Do not treat the exploratory mockups as pixel specifications.
+- Capture primary and secondary baselines before the chrome change, then compare content bounds and visible Applications rows on Thor afterward.
+- Do not add search, icons, Files/Games placeholders, context menus, companion panels, order editing, or new bindings in this visual step.
 
 ### Pass 4 — Applications fundamentals
 
@@ -61,27 +87,32 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 - Preserve **A/Enter = launch**. Use the existing semantic **Select/Context** command to open context actions instead of turning it into another confirm binding.
 - Initial context actions are **Open here**, **Open on Primary**, **Open on Secondary**, **Favorite/Unfavorite**, and **Android App Info**, with unavailable display targets visibly disabled.
 - Add favorite/unfavorite and the minimal ordering/presentation needed for favorites without changing Applications away from list-first.
+- Make every action available on the source display first. A later companion presentation may project established details/actions onto an opted-in idle surface without becoming their only home.
 - Keep destructive or unavailable actions explicit and focus-safe. Tile mode and new X/P or Start/T bindings remain deferred.
 
 ### Pass 6 — Settings
 
 - Keep Settings limited to Somn-owned behavior and appearance; it is not a generic Android settings replacement.
-- Reorganize only settings backed by real Somn behavior, such as implemented secondary-surface behavior, visible modules, input behavior, theme choice, or backdrop appearance.
+- Reorganize only settings backed by real Somn behavior, such as implemented secondary-surface behavior, visible spaces, per-surface order and anchor, input behavior, theme choice, shell-layout choice, or backdrop appearance.
 - Build on the small DataStore introduced for backdrop/appearance in Pass 2 rather than introducing a second persistence path or claiming persistence begins here.
+- Persist stable space IDs for logical `PRIMARY`/`SECONDARY` profiles and repair disabled, unknown, duplicate, empty, or missing-anchor configurations deterministically. Never persist a display ID.
+- Keep the configuration surface intentionally small: order and anchor first; do not introduce a preference matrix for every possible automatic cross-display reaction.
 - Retain debuggable-only Diagnostics as an action rather than mixing probe output into ordinary settings.
 
 ### Pass 7 — Theme experiment
 
 - Preserve the current terminal-style/TUI presentation as a selectable theme.
-- Prototype an alternate visual treatment over the same semantic tokens, components, layouts, focus states, and behavior contracts.
+- Prototype an alternate visual treatment over the same semantic tokens, components, focus states, and behavior contracts.
+- If comparing a bottom strip, vertical list, or XMB-like rail, model that separately as a shell-layout presentation over the same ordered spaces. A theme may style that presentation but must not change its semantics.
 - Compare themes for readability, density, touch/controller clarity, and dual-display consistency before choosing defaults.
-- Do not use theme work to smuggle in page behavior, new bindings, tile mode, or feature-specific data.
+- Do not use theme work to smuggle in space ordering, Home behavior, new bindings, tile mode, or feature-specific data.
 
 ### Pass 8 — Interaction review
 
 - Review controller, keyboard, touch, logical focus, accessibility, selection visibility, responsive layout, rotation, and dual-display behavior as one system.
-- Verify A launch versus Select context, search focus/exit, viewport paging, overlays/inspectors, favorites, Settings controls, and theme/backdrop contrast.
-- Revisit deferred tile mode, X/P, Start/T, and repeated Home only as explicit product decisions after the implemented interaction model is stable; they remain deferred by default.
+- Verify configured anchors, targeted and repeated Home, local Back, clamped space movement, A launch versus Select context, search focus/exit, viewport paging, overlays/inspectors, favorites, Settings controls, and theme/backdrop contrast.
+- Verify every workflow with the secondary display unavailable or OFF. Then verify that any implemented assist-when-idle presentation does not displace active work and collapses without losing capability.
+- Revisit deferred tile mode, X/P, and Start/T only as explicit product decisions after the implemented interaction model is stable; they remain deferred by default.
 - Resolve interaction regressions and document any intentional contract change before beginning unrelated feature work.
 
 ## Validation rhythm
@@ -89,8 +120,8 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 - Establish a visual baseline before each visual pass and compare the result at the same viewport, density, orientation, and representative state. Use Thor primary/secondary before/after screenshots for review where applicable.
 - Keep each pass behavior-preserving except for the behavior explicitly named by that pass. Record intentional visual and behavior differences rather than folding them into unrelated work.
 - During implementation, run focused tests or compilation after coherent edits. At pass completion run `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:assembleDebugAndroidTest`, and `git diff --check`.
-- At interaction/display checkpoints, smoke-test narrow, wide, and short-wide layouts; runtime rotation; both Somn surfaces; and empty, loading, error, and populated application states where practical.
-- Recheck controller, keyboard, and touch parity; logical-focus switching; page-local selection; Home/Back containment; launch targeting; scroll/viewport retention; readable selection/focus; and touch reachability.
+- At interaction/display checkpoints, smoke-test narrow, wide, and short-wide layouts; runtime rotation; both Somn surfaces; each configured anchor; and empty, loading, error, and populated application states where practical.
+- Recheck controller, keyboard, and touch parity; logical-focus switching; space-local selection; targeted Home/local Back containment; launch targeting; scroll/viewport retention; readable selection/focus; and touch reachability.
 - Use a focused regression loop after review findings: reproduce against the baseline, make the smallest scoped correction, rerun build checks, and repeat the affected device comparison.
 
 ### Connected-test safety
@@ -119,5 +150,5 @@ This document preserves the settled scope and sequence for the Somn UI rework. I
 - Final Thor hardware retest confirmed narrow Settings controller auto-scroll: D-pad traversal kept the selected `OPEN DIAGNOSTICS` row visible at the bottom of the scrolled Actions viewport. Activating `CLEAR BACKDROP` switched both native Home surfaces to the opaque solid fallback, removed `backdrop_uri` from DataStore while retaining the focal point, and logged release of the persisted document URI permission. Primary and secondary remained separate true Home tasks and no explicit workspace appeared.
 - Persistent launcher Activity themes now explicitly use an opaque canvas background with wallpaper display disabled, and the Presentation window has an explicit opaque background. The short-lived routing-only `LauncherEntryActivity` retains its existing transparent theme.
 - Added focused unit coverage for preference mapping/defaulting/clamping, URI-grant release planning, focal crop positioning, bounded decode sizing, and Settings action ordering/resolution.
-- Verified `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`, and `:app:assembleDebugAndroidTest` in one successful Gradle invocation. `git diff --check` was also run successfully. No connected-device, screenshot, physical-controller, or Thor validation was performed for Pass 2.
+- Verified `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`, and `:app:assembleDebugAndroidTest` in one successful Gradle invocation. `git diff --check` was also run successfully. No `connectedDebugAndroidTest` run was performed; Thor validation used non-destructive package replacement, read-only inspection, screenshots, and manual controller/display checks.
 - Provider limitation: when a document provider refuses persistable read access, the selected image can work under its transient grant but may fall back to the solid canvas after that grant ends. Choosing or clearing a backdrop does not change display/task policy or shell page, selection, and focus state.
