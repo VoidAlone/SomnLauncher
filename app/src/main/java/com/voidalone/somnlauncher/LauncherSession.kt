@@ -179,7 +179,7 @@ class LauncherSession(private val application: Application) {
     ) {
         when (command) {
             LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT,
-            LauncherCommand.PREVIOUS_PAGE, LauncherCommand.NEXT_PAGE -> state.navigate(command)
+            LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE -> state.navigate(command)
             LauncherCommand.CONFIRM -> activateSelection(host, state.logicalFocus)
             LauncherCommand.BACK -> handleBack(
                 host,
@@ -263,18 +263,20 @@ class LauncherSession(private val application: Application) {
     }
 
     fun activateSelection(host: ComponentActivity, surface: LauncherSurface) {
-        when (state.page(surface)) {
-            PageId.HOME -> state.setPage(surface, if (state.selection(surface) == 0) PageId.APPLICATIONS else PageId.SETTINGS)
-            PageId.APPLICATIONS -> {
+        when (state.space(surface)) {
+            SpaceId.AMBIENT -> state.ambientDestinations(surface)
+                .getOrNull(state.selection(surface))
+                ?.let { state.setSpace(surface, it) }
+            SpaceId.APPLICATIONS -> {
                 if (state.canRetryDiscovery) retryAppDiscovery() else launchSelected(surface)
             }
-            PageId.SETTINGS -> activateSettingsAction(host, surface)
+            SpaceId.SETTINGS -> activateSettingsAction(host, surface)
         }
     }
 
     private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
-        when (resolveSettingsAction(state.selection(surface), state.diagnosticsAvailable)) {
-            SomnSettingsAction.OPEN_APPLICATIONS -> state.setPage(surface, PageId.APPLICATIONS)
+        when (state.settingsActions(surface).getOrNull(state.selection(surface))) {
+            SomnSettingsAction.OPEN_APPLICATIONS -> state.setSpace(surface, SpaceId.APPLICATIONS)
             SomnSettingsAction.CHOOSE_BACKDROP -> {
                 val picker = host as? BackdropPickerOwner
                 if (picker == null) {

@@ -11,8 +11,10 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.Lifecycle
@@ -20,6 +22,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.voidalone.somnlauncher.ui.theme.SomnLauncherTheme
 
 private const val MAIN_TAG = "SomnLauncher"
+
+internal class PrimaryHostLifecycleState : ViewModel() {
+    var hasCompletedCreate = false
+}
 
 fun decidePrimaryHostRole(latestIntentIsHome: Boolean, somnIsDefaultHome: Boolean): LauncherHostRole =
     if (latestIntentIsHome || somnIsDefaultHome) LauncherHostRole.PRIMARY_HOME
@@ -30,6 +36,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
     private val backdropPicker = BackdropPickerDelegate(this) { session }
     private val state get() = session.state
     private val inputMapper = SemanticInputMapper()
+    private val hostLifecycleState by viewModels<PrimaryHostLifecycleState>()
     private val displayManager get() = session.displayManager
     private var secondaryPresentation: LauncherPresentation? = null
     private var primaryHostRole = LauncherHostRole.PRIMARY_APP_FALLBACK
@@ -37,6 +44,14 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshPrimaryHostRole("create")
+        val isFreshHostCreation = !hostLifecycleState.hasCompletedCreate
+        hostLifecycleState.hasCompletedCreate = true
+        if (
+            isFreshHostCreation &&
+            isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.PRIMARY)
+        ) {
+            state.handleHome(LauncherSurface.PRIMARY)
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 session.handleBack(
@@ -61,7 +76,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                         session.selectAndActivateTouchedSelection(this, LauncherSurface.PRIMARY, it)
                     },
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.PRIMARY) },
-                    onPageChange = { state.touchPage(LauncherSurface.PRIMARY, it) },
+                    onSpaceChange = { state.touchSpace(LauncherSurface.PRIMARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.PRIMARY) },
                     onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                 )
@@ -86,7 +101,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
         super.onNewIntent(intent)
         setIntent(intent)
         if (isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.PRIMARY)) {
-            state.activate(LauncherSurface.PRIMARY)
+            state.handleHome(LauncherSurface.PRIMARY)
         }
         refreshPrimaryHostRole("new_intent")
     }
@@ -184,7 +199,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                     session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, index)
                 },
                 activate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
-                pageChange = { page -> state.touchPage(LauncherSurface.SECONDARY, page) },
+                spaceChange = { space -> state.touchSpace(LauncherSurface.SECONDARY, space) },
                 retryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
                 dismissed = { dismissed ->
                     session.secondaryDisplayCoordinator.unregisterPresentationHost(dismissed)
@@ -246,7 +261,7 @@ private class LauncherPresentation(
     private val select: (Int) -> Unit,
     private val selectAndActivate: (Int) -> Unit,
     private val activate: () -> Unit,
-    private val pageChange: (PageId) -> Unit,
+    private val spaceChange: (SpaceId) -> Unit,
     private val retryDiscovery: () -> Unit,
     private val dismissed: (LauncherPresentation) -> Unit
 ) : Presentation(host, targetDisplay) {
@@ -273,7 +288,7 @@ private class LauncherPresentation(
                         onSelect = select,
                         onSelectAndActivate = selectAndActivate,
                         onActivate = activate,
-                        onPageChange = pageChange,
+                        onSpaceChange = spaceChange,
                         onRetryDiscovery = retryDiscovery,
                         onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                     )

@@ -40,7 +40,7 @@ internal val LocalSomnBackdropRendered = staticCompositionLocalOf { false }
 @Composable
 internal fun SomnBackdrop(
     settings: BackdropSettings,
-    page: PageId,
+    space: SpaceId,
     content: @Composable () -> Unit
 ) {
     BoxWithConstraints(
@@ -79,7 +79,7 @@ internal fun SomnBackdrop(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(SomnBackdropTokens.scrim(page))
+                    .background(SomnBackdropTokens.scrim(space))
             )
         }
         CompositionLocalProvider(LocalSomnBackdropRendered provides backdropRendered) {

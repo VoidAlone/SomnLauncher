@@ -25,14 +25,14 @@ internal object SomnColors {
 
 internal object SomnBackdropTokens {
     val OpaqueFallback = SomnColors.Canvas
-    private val HomeScrim = SomnColors.Canvas.copy(alpha = 0.32f)
+    private val AmbientScrim = SomnColors.Canvas.copy(alpha = 0.32f)
     private val ApplicationsScrim = SomnColors.Canvas.copy(alpha = 0.72f)
     private val SettingsScrim = SomnColors.Canvas.copy(alpha = 0.90f)
 
-    fun scrim(page: PageId): Color = when (page) {
-        PageId.HOME -> HomeScrim
-        PageId.APPLICATIONS -> ApplicationsScrim
-        PageId.SETTINGS -> SettingsScrim
+    fun scrim(space: SpaceId): Color = when (space) {
+        SpaceId.AMBIENT -> AmbientScrim
+        SpaceId.APPLICATIONS -> ApplicationsScrim
+        SpaceId.SETTINGS -> SettingsScrim
     }
 
     fun panel(backdropRendered: Boolean, configuredAlpha: Float): Color =

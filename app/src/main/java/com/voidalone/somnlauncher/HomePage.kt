@@ -24,6 +24,7 @@ internal fun HomePage(
     onSelectAndActivate: (Int) -> Unit
 ) {
     val backdropRendered = LocalSomnBackdropRendered.current
+    val destinations = state.ambientDestinations(surface)
     val clock by produceState(initialValue = formatTime()) {
         while (true) {
             value = formatTime()
@@ -84,23 +85,27 @@ internal fun HomePage(
                     fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
                 )
                 Spacer(Modifier.height(SomnSpacing.Comfortable))
-                SelectableAction(
-                    0,
-                    state.selection(surface),
-                    "APPLICATIONS",
-                    "Browse and launch installed apps",
-                    onSelectAndActivate
-                )
-                SelectableAction(
-                    1,
-                    state.selection(surface),
-                    "SETTINGS",
-                    "Inspect shell and display state",
-                    onSelectAndActivate
-                )
+                destinations.forEachIndexed { index, destination ->
+                    val description = when (destination) {
+                        SpaceId.AMBIENT -> ""
+                        SpaceId.APPLICATIONS -> "Browse and launch installed apps"
+                        SpaceId.SETTINGS -> "Inspect shell and display state"
+                    }
+                    SelectableAction(
+                        index,
+                        state.selection(surface),
+                        destination.title,
+                        description,
+                        onSelectAndActivate
+                    )
+                }
                 Spacer(Modifier.height(SomnSpacing.Comfortable))
                 Text(
-                    "Use ↑↓ + A or touch a shortcut.",
+                    if (destinations.isEmpty()) {
+                        "No other spaces are enabled."
+                    } else {
+                        "Use ↑↓ + A or touch a shortcut."
+                    },
                     color = SomnColors.MutedText,
                     fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                     fontSize = SomnTypographyRoles.Metadata.fontSize

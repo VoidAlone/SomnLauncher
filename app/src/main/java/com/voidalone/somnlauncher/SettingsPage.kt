@@ -32,7 +32,7 @@ internal fun SettingsPage(
 ) {
     val backdropRendered = LocalSomnBackdropRendered.current
     val selected = state.selection(surface)
-    val actions = state.settingsActions
+    val actions = state.settingsActions(surface)
     val listState = rememberLazyListState()
     LaunchedEffect(selected, actions.size) {
         if (actions.isNotEmpty()) listState.animateScrollToItem(selected)
@@ -135,8 +135,8 @@ private fun SettingsStatusPanel(
         InfoLine("LOGICAL FOCUS", state.logicalFocus.name)
         InfoLine("SECONDARY DISPLAY", secondaryDisplayLabel(state))
         InfoLine("SECONDARY SURFACE", secondarySurfaceLabel(state))
-        InfoLine("PRIMARY PAGE", state.page(LauncherSurface.PRIMARY).title)
-        InfoLine("SECONDARY PAGE", state.page(LauncherSurface.SECONDARY).title)
+        InfoLine("PRIMARY SPACE", state.space(LauncherSurface.PRIMARY).title)
+        InfoLine("SECONDARY SPACE", state.space(LauncherSurface.SECONDARY).title)
         InfoLine("BACKDROP", if (state.backdropSettings.uri == null) "SOLID" else "STATIC IMAGE")
         InfoLine(
             "FOCAL POINT",

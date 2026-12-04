@@ -23,19 +23,19 @@ import androidx.compose.ui.text.style.TextOverflow
 internal fun LauncherShell(
     state: LauncherState,
     surface: LauncherSurface,
-    onPageChange: (PageId) -> Unit,
+    onSpaceChange: (SpaceId) -> Unit,
     content: @Composable () -> Unit
 ) {
-    val page = state.page(surface)
+    val space = state.space(surface)
     val active = state.logicalFocus == surface
-    SomnBackdrop(state.backdropSettings, page) {
+    SomnBackdrop(state.backdropSettings, space) {
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(SomnSpacing.Screen)
         ) {
-            ShellHeader(page, surface, active)
-            PageNavigation(page, onPageChange)
+            ShellHeader(space, surface, active)
+            SpaceNavigation(space, state.spaceConfiguration(surface).order, onSpaceChange)
             Text(
                 state.status,
                 modifier = Modifier
@@ -54,7 +54,7 @@ internal fun LauncherShell(
             }
             Spacer(Modifier.height(SomnSpacing.Standard))
             Text(
-                "L1/R1 [/] PAGE   ↑↓ SELECT   A CONFIRM   Y/F FOCUS",
+                "L1/R1 [/] SPACE   ↑↓ SELECT   A CONFIRM   Y/F FOCUS",
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SomnColors.RaisedPanel)
@@ -70,7 +70,7 @@ internal fun LauncherShell(
 }
 
 @Composable
-private fun ShellHeader(page: PageId, surface: LauncherSurface, active: Boolean) {
+private fun ShellHeader(space: SpaceId, surface: LauncherSurface, active: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -80,7 +80,7 @@ private fun ShellHeader(page: PageId, surface: LauncherSurface, active: Boolean)
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "SOMN // ${page.title}",
+            "SOMN // ${space.title}",
             color = SomnColors.Accent,
             fontFamily = SomnTypographyRoles.ShellTitle.fontFamily,
             fontWeight = SomnTypographyRoles.ShellTitle.fontWeight
@@ -97,16 +97,20 @@ private fun ShellHeader(page: PageId, surface: LauncherSurface, active: Boolean)
 }
 
 @Composable
-private fun PageNavigation(page: PageId, onPageChange: (PageId) -> Unit) {
+private fun SpaceNavigation(
+    space: SpaceId,
+    order: List<SpaceId>,
+    onSpaceChange: (SpaceId) -> Unit
+) {
     Row(Modifier.fillMaxWidth().background(SomnColors.RaisedPanel)) {
-        PageId.entries.forEach { tab ->
-            val selected = tab == page
+        order.forEach { tab ->
+            val selected = tab == space
             Text(
                 tab.title,
                 modifier = Modifier
                     .weight(1f)
                     .background(if (selected) SomnSelectionTokens.Background else Color.Transparent)
-                    .clickable { onPageChange(tab) }
+                    .clickable { onSpaceChange(tab) }
                     .padding(vertical = SomnSpacing.Standard),
                 color = if (selected) SomnColors.Accent else SomnColors.MutedText,
                 fontFamily = SomnTypographyRoles.Navigation.fontFamily,

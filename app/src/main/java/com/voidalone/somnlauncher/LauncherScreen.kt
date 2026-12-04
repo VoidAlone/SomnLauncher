@@ -9,18 +9,18 @@ fun LauncherScreen(
     onSelect: (Int) -> Unit,
     onSelectAndActivate: (Int) -> Unit,
     onActivate: () -> Unit,
-    onPageChange: (PageId) -> Unit,
+    onSpaceChange: (SpaceId) -> Unit,
     onRetryDiscovery: () -> Unit,
     onToggleFocus: () -> Unit
 ) {
     LauncherShell(
         state = state,
         surface = surface,
-        onPageChange = onPageChange
+        onSpaceChange = onSpaceChange
     ) {
-        when (state.page(surface)) {
-            PageId.HOME -> HomePage(state, surface, onSelectAndActivate)
-            PageId.APPLICATIONS -> ApplicationsPage(
+        when (state.space(surface)) {
+            SpaceId.AMBIENT -> HomePage(state, surface, onSelectAndActivate)
+            SpaceId.APPLICATIONS -> ApplicationsPage(
                 state,
                 surface,
                 onSelect,
@@ -28,7 +28,7 @@ fun LauncherScreen(
                 onRetryDiscovery,
                 onToggleFocus
             )
-            PageId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivate)
+            SpaceId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivate)
         }
     }
 }

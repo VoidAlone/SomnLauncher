@@ -39,6 +39,9 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!validateAndRegisterSecondaryActivity()) return
+        // SECONDARY_HOME creation is also Android's automatic boot/panel-restoration path.
+        // Only singleTop re-entry is unambiguously a targeted Home command; creation must
+        // preserve the process-held space and logical focus.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 session.handleBack(
@@ -60,7 +63,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                         session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, it)
                     },
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
-                    onPageChange = { state.touchPage(LauncherSurface.SECONDARY, it) },
+                    onSpaceChange = { state.touchSpace(LauncherSurface.SECONDARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
                     onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
                 )
@@ -71,11 +74,11 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!validateHostIdentity()) return
-        if (isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.SECONDARY)) {
-            state.activate(LauncherSurface.SECONDARY)
-        }
         session.secondaryDisplayCoordinator.refreshTopology("secondary_new_intent")
+        if (!validateHostDisplay()) return
+        if (isHomeIntentForSurface(intent.action, intent.categories, LauncherSurface.SECONDARY)) {
+            state.handleHome(LauncherSurface.SECONDARY)
+        }
         logPresence("secondary_activity_new_intent")
     }
 
@@ -147,17 +150,6 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
             session.secondaryDisplayCoordinator.unregisterHost(hostToken)
             registered = false
         }
-        finish()
-        return false
-    }
-
-    private fun validateHostIdentity(): Boolean {
-        val displayId = display?.displayId
-        val valid = displayId?.let(session.displayManager::getDisplay)?.isValid == true
-        if (isEligibleSecondaryHostDisplay(displayId, state.primaryDisplayId, valid) &&
-            displayId != null && session.secondaryDisplayCoordinator.isCandidateDisplay(displayId)
-        ) return true
-        Log.w("SomnLauncher", "event=secondary_activity_rejected role=$secondaryRole displayId=${displayId ?: "unknown"} reason=invalid_identity")
         finish()
         return false
     }

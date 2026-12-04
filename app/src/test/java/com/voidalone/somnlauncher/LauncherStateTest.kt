@@ -21,19 +21,19 @@ class LauncherStateTest {
     }
 
     @Test
-    fun activeSecondaryTouchChangesPageAndTakesLogicalFocus() {
+    fun activeSecondaryTouchChangesSpaceAndTakesLogicalFocus() {
         val state = activeSecondaryState()
 
-        state.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.touchSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
 
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.SECONDARY))
     }
 
     @Test
     fun secondaryTouchWhileOffUnavailableOrMissingSurfaceCannotAct() {
         val off = activeSecondaryState(diagnosticsAvailable = true)
-        off.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        off.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
         off.select(LauncherSurface.SECONDARY, 1)
         val offSelection = off.selection(LauncherSurface.SECONDARY)
         off.updateDisplays(4, SecondaryDisplayPowerState.OFF)
@@ -43,20 +43,20 @@ class LauncherStateTest {
         assertFalse(off.touchActivate(LauncherSurface.SECONDARY))
 
         val unavailable = activeSecondaryState()
-        val unavailablePage = unavailable.page(LauncherSurface.SECONDARY)
+        val unavailableSpace = unavailable.space(LauncherSurface.SECONDARY)
         unavailable.updateDisplays(null)
-        assertFalse(unavailable.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS))
-        assertEquals(unavailablePage, unavailable.page(LauncherSurface.SECONDARY))
+        assertFalse(unavailable.touchSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS))
+        assertEquals(unavailableSpace, unavailable.space(LauncherSurface.SECONDARY))
 
         val missingSurface = LauncherState().apply { updateDisplays(4) }
-        assertFalse(missingSurface.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS))
+        assertFalse(missingSurface.touchSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS))
         assertEquals(LauncherSurface.PRIMARY, missingSurface.logicalFocus)
     }
 
     @Test
     fun controllerNavigationContinuesFromTouchedSurfaceSelection() {
         val state = activeSecondaryState(diagnosticsAvailable = true)
-        state.touchPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.touchSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
         state.touchSelect(LauncherSurface.SECONDARY, 0)
 
         state.navigate(LauncherCommand.DOWN)
@@ -70,7 +70,7 @@ class LauncherStateTest {
         val state = LauncherState()
         val apps = listOf(testApp("A"), testApp("B"))
         state.showApps(apps)
-        state.setPage(LauncherSurface.PRIMARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
         state.select(LauncherSurface.PRIMARY, 1)
 
         state.beginDiscovery()
@@ -103,7 +103,7 @@ class LauncherStateTest {
         val b = testApp("B")
         val c = testApp("C")
         state.showApps(listOf(a, b, c))
-        state.setPage(LauncherSurface.PRIMARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
         state.select(LauncherSurface.PRIMARY, 1)
         state.select(LauncherSurface.SECONDARY, 2)
 
@@ -119,7 +119,7 @@ class LauncherStateTest {
     fun showAppsClampsGracefullyWhenSelectedComponentsDisappear() {
         val state = LauncherState()
         state.showApps(listOf(testApp("A"), testApp("B"), testApp("C")))
-        state.setPage(LauncherSurface.PRIMARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
         state.select(LauncherSurface.PRIMARY, 2)
         state.select(LauncherSurface.SECONDARY, 1)
 
@@ -133,21 +133,158 @@ class LauncherStateTest {
     }
 
     @Test
-    fun pageDeckIsIndependentAndClamped() {
+    fun defaultSpaceOrdersAnchorsAndMovementAreIndependentAndClamped() {
         val state = LauncherState()
 
-        assertEquals(PageId.HOME, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.APPLICATIONS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(
+            listOf(SpaceId.AMBIENT, SpaceId.APPLICATIONS, SpaceId.SETTINGS),
+            state.spaceConfiguration(LauncherSurface.PRIMARY).order
+        )
+        assertEquals(SpaceId.AMBIENT, state.spaceConfiguration(LauncherSurface.PRIMARY).anchor)
+        assertEquals(
+            listOf(SpaceId.APPLICATIONS, SpaceId.AMBIENT, SpaceId.SETTINGS),
+            state.spaceConfiguration(LauncherSurface.SECONDARY).order
+        )
+        assertEquals(SpaceId.APPLICATIONS, state.spaceConfiguration(LauncherSurface.SECONDARY).anchor)
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
 
-        state.changePage(LauncherSurface.PRIMARY, -1)
-        assertEquals(PageId.HOME, state.page(LauncherSurface.PRIMARY))
-        state.changePage(LauncherSurface.PRIMARY, 1)
-        assertEquals(PageId.APPLICATIONS, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.APPLICATIONS, state.page(LauncherSurface.SECONDARY))
+        state.changeSpace(LauncherSurface.PRIMARY, -1)
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.PRIMARY))
+        state.changeSpace(LauncherSurface.PRIMARY, 1)
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
 
-        state.changePage(LauncherSurface.SECONDARY, 1)
-        state.changePage(LauncherSurface.SECONDARY, 1)
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        state.changeSpace(LauncherSurface.SECONDARY, 1)
+        state.changeSpace(LauncherSurface.SECONDARY, 1)
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.SECONDARY))
+    }
+
+    @Test
+    fun customOrdersAnchorsAndDirectNavigationRemainSurfaceLocal() {
+        val state = LauncherState(
+            primaryConfigurationInput = SpaceConfigurationInput(
+                listOf("settings", "applications"),
+                "settings"
+            ),
+            secondaryConfigurationInput = SpaceConfigurationInput(
+                listOf("ambient", "settings"),
+                "ambient"
+            )
+        )
+
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.SECONDARY))
+        state.changeSpace(LauncherSurface.PRIMARY, 1)
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.SECONDARY))
+        assertFalse(state.setSpace(LauncherSurface.PRIMARY, SpaceId.AMBIENT))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.PRIMARY))
+    }
+
+    @Test
+    fun omittedSpacesAreAlsoRemovedFromLocalShortcutActions() {
+        val state = LauncherState(
+            diagnosticsAvailable = true,
+            primaryConfigurationInput = SpaceConfigurationInput(
+                orderedSpaceIds = listOf("ambient", "settings"),
+                anchorSpaceId = "ambient"
+            )
+        )
+
+        assertEquals(listOf(SpaceId.SETTINGS), state.ambientDestinations(LauncherSurface.PRIMARY))
+        assertFalse(
+            SomnSettingsAction.OPEN_APPLICATIONS in
+                state.settingsActions(LauncherSurface.PRIMARY)
+        )
+        state.select(LauncherSurface.PRIMARY, 1)
+        assertEquals(0, state.selection(LauncherSurface.PRIMARY))
+    }
+
+    @Test
+    fun malformedStableIdConfigurationIsRepairedDeterministically() {
+        assertEquals(
+            SpaceConfiguration(
+                order = listOf(SpaceId.SETTINGS, SpaceId.APPLICATIONS),
+                anchor = SpaceId.SETTINGS
+            ),
+            normalizeSpaceConfiguration(
+                SpaceConfigurationInput(
+                    orderedSpaceIds = listOf("unknown", "settings", "settings", "applications"),
+                    anchorSpaceId = "ambient"
+                )
+            )
+        )
+        assertEquals(
+            SpaceConfiguration(
+                order = listOf(SpaceId.AMBIENT, SpaceId.APPLICATIONS, SpaceId.SETTINGS),
+                anchor = SpaceId.AMBIENT
+            ),
+            normalizeSpaceConfiguration(
+                SpaceConfigurationInput(emptyList(), anchorSpaceId = "missing")
+            )
+        )
+        assertEquals(
+            SpaceConfiguration(
+                order = listOf(SpaceId.APPLICATIONS, SpaceId.SETTINGS),
+                anchor = SpaceId.APPLICATIONS
+            ),
+            normalizeSpaceConfiguration(
+                SpaceConfigurationInput(
+                    orderedSpaceIds = listOf("applications", "settings"),
+                    anchorSpaceId = null
+                )
+            )
+        )
+    }
+
+    @Test
+    fun homeTargetsOnlyReceivingSurfaceAndRepeatedHomeIsIdempotent() {
+        val state = activeSecondaryState(diagnosticsAvailable = true)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
+        state.select(LauncherSurface.PRIMARY, 2)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
+        state.select(LauncherSurface.SECONDARY, 1)
+
+        state.handleHome(LauncherSurface.SECONDARY)
+
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(2, state.surfaceState(LauncherSurface.PRIMARY).settingsSelection)
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
+        assertEquals(1, state.surfaceState(LauncherSurface.SECONDARY).settingsSelection)
+        assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
+
+        val secondaryBeforeRepeat = state.surfaceState(LauncherSurface.SECONDARY)
+        state.handleHome(LauncherSurface.SECONDARY)
+        assertEquals(secondaryBeforeRepeat, state.surfaceState(LauncherSurface.SECONDARY))
+
+        state.handleHome(LauncherSurface.PRIMARY)
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+    }
+
+    @Test
+    fun rejectedSecondaryHomeDoesNotMutateHiddenSpaceStateOrFocus() {
+        val off = activeSecondaryState()
+        off.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
+        off.updateDisplays(4, SecondaryDisplayPowerState.OFF)
+
+        off.handleHome(LauncherSurface.SECONDARY)
+
+        assertEquals(LauncherSurface.PRIMARY, off.logicalFocus)
+        assertEquals(SpaceId.SETTINGS, off.space(LauncherSurface.SECONDARY))
+        assertEquals("Secondary display is off", off.status)
+
+        val unavailable = activeSecondaryState()
+        unavailable.setSpace(LauncherSurface.SECONDARY, SpaceId.AMBIENT)
+        unavailable.updateDisplays(null)
+
+        unavailable.handleHome(LauncherSurface.SECONDARY)
+
+        assertEquals(LauncherSurface.PRIMARY, unavailable.logicalFocus)
+        assertEquals(SpaceId.AMBIENT, unavailable.space(LauncherSurface.SECONDARY))
+        assertEquals("No secondary display is available", unavailable.status)
     }
 
     @Test
@@ -192,29 +329,29 @@ class LauncherStateTest {
     }
 
     @Test
-    fun pageLocalSelectionSurvivesPageChanges() {
+    fun spaceLocalSelectionSurvivesSpaceChanges() {
         val state = LauncherState(diagnosticsAvailable = true)
         state.select(LauncherSurface.PRIMARY, 1)
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.PRIMARY, 1)
-        state.setPage(LauncherSurface.PRIMARY, PageId.HOME)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.AMBIENT)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
     }
 
     @Test
-    fun primaryAndSecondaryPageStateRemainIndependent() {
+    fun primaryAndSecondarySpaceStateRemainIndependent() {
         val state = LauncherState(diagnosticsAvailable = true)
 
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.PRIMARY, 1)
-        state.setPage(LauncherSurface.SECONDARY, PageId.HOME)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.AMBIENT)
         state.select(LauncherSurface.SECONDARY, 1)
 
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
-        assertEquals(PageId.HOME, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.SECONDARY))
         assertEquals(1, state.selection(LauncherSurface.SECONDARY))
     }
 
@@ -234,28 +371,28 @@ class LauncherStateTest {
     }
 
     @Test
-    fun backFromNestedPageReturnsReceivingSurfaceHomeOnly() {
+    fun backAtTopLevelSpaceIsLocalAndConsumed() {
         val state = activeSecondaryState()
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.setPage(LauncherSurface.SECONDARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.APPLICATIONS)
 
         assertEquals(
-            BackOutcome.NAVIGATED_TO_HOME,
+            BackOutcome.CONSUMED_AT_ROOT,
             state.handleBack(
                 BackOrigin.ANDROID_SYSTEM,
                 LauncherSurface.SECONDARY,
                 LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE
             ).outcome
         )
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.HOME, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
     }
 
     @Test
     fun launcherRootsConsumeBackButOrdinaryPrimaryAppMayExit() {
         val state = LauncherState()
-        state.setPage(LauncherSurface.SECONDARY, PageId.HOME)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.AMBIENT)
 
         assertEquals(
             BackOutcome.CONSUMED_AT_ROOT,
@@ -273,6 +410,7 @@ class LauncherStateTest {
                 LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE
             ).outcome
         )
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         assertEquals(
             BackOutcome.EXIT_HOST,
             state.handleBack(
@@ -300,12 +438,12 @@ class LauncherStateTest {
     }
 
     @Test
-    fun semanticBackReceivedByPrimaryNavigatesLogicalSecondaryOnly() {
+    fun semanticBackReceivedByPrimaryTargetsLogicalSecondaryWithoutChangingSpaces() {
         val state = LauncherState()
         state.updateDisplays(4)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.setPage(LauncherSurface.SECONDARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.APPLICATIONS)
         state.activate(LauncherSurface.SECONDARY)
 
         val result = state.handleBack(
@@ -315,16 +453,16 @@ class LauncherStateTest {
         )
 
         assertEquals(LauncherSurface.SECONDARY, result.targetSurface)
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.HOME, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
         assertFalse(result.finishReceiver)
     }
 
     @Test
-    fun semanticBackReceivedBySecondaryNavigatesLogicalPrimaryOnly() {
+    fun semanticBackReceivedBySecondaryTargetsLogicalPrimaryWithoutChangingSpaces() {
         val state = LauncherState()
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.setPage(LauncherSurface.SECONDARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.APPLICATIONS)
 
         val result = state.handleBack(
             BackOrigin.SEMANTIC_INPUT,
@@ -333,8 +471,8 @@ class LauncherStateTest {
         )
 
         assertEquals(LauncherSurface.PRIMARY, result.targetSurface)
-        assertEquals(PageId.HOME, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.APPLICATIONS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
         assertFalse(result.finishReceiver)
     }
 
@@ -343,8 +481,8 @@ class LauncherStateTest {
         val state = LauncherState()
         state.updateDisplays(4)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
-        state.setPage(LauncherSurface.SECONDARY, PageId.APPLICATIONS)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.APPLICATIONS)
         state.activate(LauncherSurface.SECONDARY)
 
         val result = state.handleBack(
@@ -355,14 +493,14 @@ class LauncherStateTest {
 
         assertEquals(LauncherSurface.PRIMARY, result.targetSurface)
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertEquals(PageId.HOME, state.page(LauncherSurface.PRIMARY))
-        assertEquals(PageId.APPLICATIONS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
     }
 
     @Test
     fun androidSystemBackCannotFocusIneligibleSecondaryReceiver() {
         val state = activeSecondaryState()
-        state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
         state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
 
         val result = state.handleBack(
@@ -372,7 +510,7 @@ class LauncherStateTest {
         )
 
         assertEquals(LauncherSurface.SECONDARY, result.targetSurface)
-        assertEquals(PageId.HOME, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.SECONDARY))
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
     }
 
@@ -381,7 +519,7 @@ class LauncherStateTest {
         val state = LauncherState()
         state.updateDisplays(4)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.setPage(LauncherSurface.SECONDARY, PageId.HOME)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.AMBIENT)
         state.activate(LauncherSurface.SECONDARY)
 
         val result = state.handleBack(
@@ -410,14 +548,14 @@ class LauncherStateTest {
         val state = LauncherState(diagnosticsAvailable = true)
         state.updateDisplays(4, SecondaryDisplayPowerState.ON)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.SECONDARY, 1)
         state.activate(LauncherSurface.SECONDARY)
 
         state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
 
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.SECONDARY))
         assertEquals(1, state.selection(LauncherSurface.SECONDARY))
         assertFalse(state.secondaryDisplayUsable)
         assertFalse(state.secondaryInteractive)
@@ -429,14 +567,14 @@ class LauncherStateTest {
         val state = LauncherState(diagnosticsAvailable = true)
         state.updateDisplays(4)
         state.updateSecondaryActivity(true, SecondaryActivityRole.EXPLICIT_WORKSPACE)
-        state.setPage(LauncherSurface.SECONDARY, PageId.SETTINGS)
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.SECONDARY, 1)
         state.activate(LauncherSurface.SECONDARY)
 
         state.updateDisplays(null)
 
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
-        assertEquals(PageId.SETTINGS, state.page(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.SECONDARY))
         assertEquals(1, state.selection(LauncherSurface.SECONDARY))
         assertFalse(state.secondaryInteractive)
         assertFalse(state.secondaryLaunchEligible)
@@ -495,15 +633,15 @@ class LauncherStateTest {
     @Test
     fun settingsActionCountAndSelectionMatchDiagnosticsAvailability() {
         val release = LauncherState(diagnosticsAvailable = false)
-        release.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(8, release.settingsActionCount)
+        assertEquals(8, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
-        debug.setPage(LauncherSurface.PRIMARY, PageId.SETTINGS)
+        debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(9, debug.settingsActionCount)
+        assertEquals(9, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
 }

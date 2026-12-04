@@ -36,7 +36,7 @@ enum class LauncherHostRole {
     PRESENTATION_FALLBACK
 }
 
-enum class BackOutcome { NAVIGATED_TO_HOME, CONSUMED_AT_ROOT, EXIT_HOST }
+enum class BackOutcome { CONSUMED_AT_ROOT, EXIT_HOST }
 
 enum class BackOrigin { SEMANTIC_INPUT, ANDROID_SYSTEM }
 
@@ -55,8 +55,54 @@ data class BackResult(
     val finishReceiver: Boolean
 )
 
-enum class PageId(val title: String) {
-    HOME("HOME"), APPLICATIONS("APPLICATIONS"), SETTINGS("SETTINGS")
+enum class SpaceId(val stableId: String, val title: String) {
+    AMBIENT("ambient", "AMBIENT"),
+    APPLICATIONS("applications", "APPLICATIONS"),
+    SETTINGS("settings", "SETTINGS");
+
+    companion object {
+        fun fromStableId(stableId: String): SpaceId? = entries.firstOrNull { it.stableId == stableId }
+    }
+}
+
+data class SpaceConfigurationInput(
+    val orderedSpaceIds: List<String>,
+    val anchorSpaceId: String?
+)
+
+data class SpaceConfiguration(
+    val order: List<SpaceId>,
+    val anchor: SpaceId
+)
+
+private val builtInSpaceOrder = listOf(SpaceId.AMBIENT, SpaceId.APPLICATIONS, SpaceId.SETTINGS)
+
+val DEFAULT_PRIMARY_SPACE_CONFIGURATION = SpaceConfigurationInput(
+    orderedSpaceIds = listOf(
+        SpaceId.AMBIENT.stableId,
+        SpaceId.APPLICATIONS.stableId,
+        SpaceId.SETTINGS.stableId
+    ),
+    anchorSpaceId = SpaceId.AMBIENT.stableId
+)
+
+val DEFAULT_SECONDARY_SPACE_CONFIGURATION = SpaceConfigurationInput(
+    orderedSpaceIds = listOf(
+        SpaceId.APPLICATIONS.stableId,
+        SpaceId.AMBIENT.stableId,
+        SpaceId.SETTINGS.stableId
+    ),
+    anchorSpaceId = SpaceId.APPLICATIONS.stableId
+)
+
+/** Pure repair seam for future persisted-like stable IDs; this pass does not persist configuration. */
+fun normalizeSpaceConfiguration(input: SpaceConfigurationInput): SpaceConfiguration {
+    val order = input.orderedSpaceIds
+        .mapNotNull(SpaceId::fromStableId)
+        .distinct()
+        .ifEmpty { builtInSpaceOrder }
+    val requestedAnchor = input.anchorSpaceId?.let(SpaceId::fromStableId)
+    return SpaceConfiguration(order, requestedAnchor?.takeIf(order::contains) ?: order.first())
 }
 
 enum class SomnSettingsAction {
@@ -71,9 +117,12 @@ enum class SomnSettingsAction {
     OPEN_DIAGNOSTICS
 }
 
-internal fun orderedSettingsActions(diagnosticsAvailable: Boolean): List<SomnSettingsAction> =
+internal fun orderedSettingsActions(
+    diagnosticsAvailable: Boolean,
+    applicationsEnabled: Boolean = true
+): List<SomnSettingsAction> =
     buildList {
-        add(SomnSettingsAction.OPEN_APPLICATIONS)
+        if (applicationsEnabled) add(SomnSettingsAction.OPEN_APPLICATIONS)
         add(SomnSettingsAction.CHOOSE_BACKDROP)
         add(SomnSettingsAction.CLEAR_BACKDROP)
         add(SomnSettingsAction.FOCAL_LEFT)
@@ -84,25 +133,33 @@ internal fun orderedSettingsActions(diagnosticsAvailable: Boolean): List<SomnSet
         if (diagnosticsAvailable) add(SomnSettingsAction.OPEN_DIAGNOSTICS)
     }
 
-internal fun resolveSettingsAction(index: Int, diagnosticsAvailable: Boolean): SomnSettingsAction? =
-    orderedSettingsActions(diagnosticsAvailable).getOrNull(index)
+internal fun resolveSettingsAction(
+    index: Int,
+    diagnosticsAvailable: Boolean,
+    applicationsEnabled: Boolean = true
+): SomnSettingsAction? =
+    orderedSettingsActions(diagnosticsAvailable, applicationsEnabled).getOrNull(index)
 
 data class SurfaceState(
-    val page: PageId,
-    val homeSelection: Int = 0,
+    val currentSpace: SpaceId,
+    val ambientSelection: Int = 0,
     val applicationSelection: Int = 0,
     val settingsSelection: Int = 0
 )
 
 enum class LauncherCommand {
     UP, DOWN, LEFT, RIGHT, CONFIRM, BACK,
-    PREVIOUS_PAGE, NEXT_PAGE,
+    PREVIOUS_SPACE, NEXT_SPACE,
     TOGGLE_LOGICAL_FOCUS, CONTEXT_COMMANDS
 }
 
 class LauncherState(
-    val diagnosticsAvailable: Boolean = false
+    val diagnosticsAvailable: Boolean = false,
+    primaryConfigurationInput: SpaceConfigurationInput = DEFAULT_PRIMARY_SPACE_CONFIGURATION,
+    secondaryConfigurationInput: SpaceConfigurationInput = DEFAULT_SECONDARY_SPACE_CONFIGURATION
 ) {
+    private val primaryConfiguration = normalizeSpaceConfiguration(primaryConfigurationInput)
+    private val secondaryConfiguration = normalizeSpaceConfiguration(secondaryConfigurationInput)
     var apps by mutableStateOf<List<LauncherApp>>(emptyList())
         private set
     var loading by mutableStateOf(true)
@@ -113,9 +170,9 @@ class LauncherState(
         private set
     var logicalFocus by mutableStateOf(LauncherSurface.PRIMARY)
         private set
-    var primarySurface by mutableStateOf(SurfaceState(PageId.HOME))
+    var primarySurface by mutableStateOf(SurfaceState(primaryConfiguration.anchor))
         private set
-    var secondarySurface by mutableStateOf(SurfaceState(PageId.APPLICATIONS))
+    var secondarySurface by mutableStateOf(SurfaceState(secondaryConfiguration.anchor))
         private set
     var primaryDisplayId by mutableStateOf(0)
         private set
@@ -141,9 +198,6 @@ class LauncherState(
 
     val secondaryLaunchEligible: Boolean
         get() = secondaryInteractive
-    val settingsActions: List<SomnSettingsAction>
-        get() = orderedSettingsActions(diagnosticsAvailable)
-    val settingsActionCount: Int get() = settingsActions.size
     val canRetryDiscovery: Boolean
         get() = apps.isEmpty() && error != null && !loading
 
@@ -203,22 +257,23 @@ class LauncherState(
         backdropSettings = mapBackdropPreferences(settings.uri, settings.focalX, settings.focalY)
     }
 
-    fun activate(surface: LauncherSurface) {
+    fun activate(surface: LauncherSurface): Boolean {
         if (surface == LauncherSurface.SECONDARY) {
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) {
                 status = "No secondary display is available"
-                return
+                return false
             }
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) {
                 status = "Secondary display is off"
-                return
+                return false
             }
             if (!secondarySurfacePresent) {
                 status = "Secondary workspace is not present"
-                return
+                return false
             }
         }
         logicalFocus = surface
+        return true
     }
 
     /** Selects from touch and reports whether the surface is eligible for an immediate action. */
@@ -228,10 +283,9 @@ class LauncherState(
         return true
     }
 
-    fun touchPage(surface: LauncherSurface, page: PageId): Boolean {
+    fun touchSpace(surface: LauncherSurface, space: SpaceId): Boolean {
         if (!activateForTouch(surface)) return false
-        setPage(surface, page)
-        return true
+        return setSpace(surface, space)
     }
 
     /** Returns whether this touch is allowed to act on the requested logical surface. */
@@ -253,55 +307,82 @@ class LauncherState(
     fun surfaceState(surface: LauncherSurface): SurfaceState =
         if (surface == LauncherSurface.PRIMARY) primarySurface else secondarySurface
 
-    fun page(surface: LauncherSurface): PageId = surfaceState(surface).page
+    fun spaceConfiguration(surface: LauncherSurface): SpaceConfiguration =
+        if (surface == LauncherSurface.PRIMARY) primaryConfiguration else secondaryConfiguration
+
+    fun space(surface: LauncherSurface): SpaceId = surfaceState(surface).currentSpace
+
+    fun ambientDestinations(surface: LauncherSurface): List<SpaceId> =
+        spaceConfiguration(surface).order.filter { it != SpaceId.AMBIENT }
+
+    fun settingsActions(surface: LauncherSurface): List<SomnSettingsAction> =
+        orderedSettingsActions(
+            diagnosticsAvailable = diagnosticsAvailable,
+            applicationsEnabled = SpaceId.APPLICATIONS in spaceConfiguration(surface).order
+        )
 
     fun selection(surface: LauncherSurface): Int {
         val surfaceState = surfaceState(surface)
-        return when (surfaceState.page) {
-            PageId.HOME -> surfaceState.homeSelection
-            PageId.APPLICATIONS -> surfaceState.applicationSelection
-            PageId.SETTINGS -> surfaceState.settingsSelection
+        return when (surfaceState.currentSpace) {
+            SpaceId.AMBIENT -> surfaceState.ambientSelection
+            SpaceId.APPLICATIONS -> surfaceState.applicationSelection
+            SpaceId.SETTINGS -> surfaceState.settingsSelection
         }
     }
 
-    fun selectedApp(surface: LauncherSurface): LauncherApp? = apps.getOrNull(selection(surface))
+    fun selectedApp(surface: LauncherSurface): LauncherApp? =
+        apps.getOrNull(surfaceState(surface).applicationSelection)
 
     fun select(surface: LauncherSurface, index: Int) {
         val current = surfaceState(surface)
-        val maximum = when (current.page) {
-            PageId.HOME -> 1
-            PageId.APPLICATIONS -> apps.lastIndex
-            PageId.SETTINGS -> settingsActionCount - 1
+        val maximum = when (current.currentSpace) {
+            SpaceId.AMBIENT -> ambientDestinations(surface).lastIndex
+            SpaceId.APPLICATIONS -> apps.lastIndex
+            SpaceId.SETTINGS -> settingsActions(surface).lastIndex
         }
         if (maximum < 0) return
         val safe = index.coerceIn(0, maximum)
-        updateSurface(surface, when (current.page) {
-            PageId.HOME -> current.copy(homeSelection = safe)
-            PageId.APPLICATIONS -> current.copy(applicationSelection = safe)
-            PageId.SETTINGS -> current.copy(settingsSelection = safe)
+        updateSurface(surface, when (current.currentSpace) {
+            SpaceId.AMBIENT -> current.copy(ambientSelection = safe)
+            SpaceId.APPLICATIONS -> current.copy(applicationSelection = safe)
+            SpaceId.SETTINGS -> current.copy(settingsSelection = safe)
         })
     }
 
-    fun setPage(surface: LauncherSurface, page: PageId) {
-        updateSurface(surface, surfaceState(surface).copy(page = page))
+    fun setSpace(surface: LauncherSurface, space: SpaceId): Boolean {
+        if (space !in spaceConfiguration(surface).order) return false
+        updateSurface(surface, surfaceState(surface).copy(currentSpace = space))
+        return true
     }
 
-    fun changePage(surface: LauncherSurface = logicalFocus, delta: Int) {
-        val pages = PageId.entries
-        val next = (pages.indexOf(page(surface)) + delta).coerceIn(pages.indices)
-        setPage(surface, pages[next])
+    fun changeSpace(surface: LauncherSurface = logicalFocus, delta: Int) {
+        val order = spaceConfiguration(surface).order
+        val next = (order.indexOf(space(surface)) + delta).coerceIn(order.indices)
+        setSpace(surface, order[next])
+    }
+
+    fun handleHome(surface: LauncherSurface) {
+        if (!activate(surface)) return
+        val anchor = spaceConfiguration(surface).anchor
+        if (space(surface) != anchor) {
+            setSpace(surface, anchor)
+            status = "${surface.label()} returned to ${anchor.title}"
+        } else {
+            normalizeSpaceLanding(surface, anchor)
+            status = "${surface.label()} ${anchor.title} landing"
+        }
     }
 
     fun navigate(command: LauncherCommand, surface: LauncherSurface = logicalFocus) {
-        if (command == LauncherCommand.PREVIOUS_PAGE || command == LauncherCommand.NEXT_PAGE) {
-            changePage(surface, if (command == LauncherCommand.PREVIOUS_PAGE) -1 else 1)
+        if (command == LauncherCommand.PREVIOUS_SPACE || command == LauncherCommand.NEXT_SPACE) {
+            changeSpace(surface, if (command == LauncherCommand.PREVIOUS_SPACE) -1 else 1)
             return
         }
         val delta = when (command) {
             LauncherCommand.UP -> -1
             LauncherCommand.DOWN -> 1
-            LauncherCommand.LEFT -> if (page(surface) == PageId.APPLICATIONS) -8 else return
-            LauncherCommand.RIGHT -> if (page(surface) == PageId.APPLICATIONS) 8 else return
+            LauncherCommand.LEFT -> if (space(surface) == SpaceId.APPLICATIONS) -8 else return
+            LauncherCommand.RIGHT -> if (space(surface) == SpaceId.APPLICATIONS) 8 else return
             else -> return
         }
         select(surface, selection(surface) + delta)
@@ -318,18 +399,13 @@ class LauncherState(
             BackOrigin.SEMANTIC_INPUT -> logicalFocus
             BackOrigin.ANDROID_SYSTEM -> receiverSurface
         }
-        if (page(targetSurface) != PageId.HOME) {
-            setPage(targetSurface, PageId.HOME)
-            status = "${targetSurface.name.lowercase().replaceFirstChar { it.uppercase() }} returned Home"
-            return BackResult(targetSurface, BackOutcome.NAVIGATED_TO_HOME, finishReceiver = false)
-        }
         val mayExitReceiver = targetSurface == receiverSurface &&
             hostRole == LauncherHostRole.PRIMARY_APP_FALLBACK
         val outcome = if (mayExitReceiver) {
             status = "Leaving Somn app mode"
             BackOutcome.EXIT_HOST
         } else {
-            status = "${targetSurface.name.lowercase().replaceFirstChar { it.uppercase() }} launcher root"
+            status = "${targetSurface.label()} ${space(targetSurface).title} root"
             BackOutcome.CONSUMED_AT_ROOT
         }
         return BackResult(targetSurface, outcome, finishReceiver = outcome == BackOutcome.EXIT_HOST)
@@ -340,8 +416,7 @@ class LauncherState(
     }
 
     private fun activateForTouch(surface: LauncherSurface): Boolean {
-        activate(surface)
-        return logicalFocus == surface
+        return activate(surface)
     }
 
     private fun enforceSecondaryFocusInvariant() {
@@ -349,6 +424,13 @@ class LauncherState(
             logicalFocus = LauncherSurface.PRIMARY
         }
     }
+
+    /** No built-in space has transient or nested state yet; keep the Home contract explicit. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) = Unit
+
+    private fun LauncherSurface.label(): String =
+        name.lowercase().replaceFirstChar { it.uppercase() }
 
     private fun Int.coerceInApps(): Int = if (apps.isEmpty()) 0 else coerceIn(apps.indices)
 }

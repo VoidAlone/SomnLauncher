@@ -14,8 +14,8 @@ The first vertical slice can:
 - Launch activities onto a requested display.
 - Isolate secondary launch tests from the launcher's task.
 - Expose the original display/input diagnostics screen from Settings in debuggable builds only.
-- Render an independent finite Home → Applications → Settings page deck on each surface. This is the current implementation baseline; the next pass replaces its fixed Home-page assumption with ordered spaces and per-surface anchors.
-- Offer responsive narrow/wide/short-wide application layouts and touch page tabs. The next visual pass will replace the vertically expensive tab/header/status/footer stack with lighter spatial-shell chrome.
+- Render independent Ambient, Applications, and Settings spaces in a per-surface order with per-surface Home anchors. Home is a targeted command, while the retained Pass 2 chrome temporarily presents those spaces as tabs until Pass 3B.
+- Offer responsive narrow/wide/short-wide application layouts and touch space tabs. Pass 3B will replace the vertically expensive tab/header/status/footer stack with lighter spatial-shell chrome.
 
 Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` is the native `SECONDARY_HOME`. Exact Android 13 framework inspection found stock secondary-Home resolution with `config_useSystemProvidedLauncherForSecondary=false`; physical Home and a cold reboot both confirmed that Android automatically gives Somn true Home tasks on displays 0 and 4. `MainActivity` therefore does not launch a delayed explicit lower workspace. A separate single-task `SecondaryWorkspaceActivity` remains only for lower-display `LAUNCHER`/icon-entry compatibility. All hosts share one Compose/session state. `Presentation` remains ordinary non-HOME fallback only.
 
@@ -163,11 +163,12 @@ Important requirements:
 - [x] Separate the current page from physical display assignment.
 - [x] Give primary and secondary surfaces explicit page and page-local selection state.
 - [x] Implement a minimal clamped Home → Applications → Settings switcher and map shoulders, keyboard brackets, and touch tabs to shared semantic operations.
-- [ ] Replace the fixed conceptual deck with stable built-in `SpaceId` values and one explicit Compose host; Home becomes a command rather than a required space ID.
-- [ ] Add independent ordered space configuration and Home anchor for logical `PRIMARY`/`SECONDARY`, with deterministic repair for missing, disabled, unknown, duplicate, or empty configuration.
-- [ ] Preserve shared feature data while giving each logical surface independent current space and space-local selection/query/navigation state.
-- [ ] Implement targeted Home-to-anchor and anchor-normalization behavior without resetting the other surface.
-- [ ] Replace cross-space Back-to-Home with local Back unwinding; consume Back at a space root while preserving the explicit ordinary-app exit case.
+- [x] Replace the fixed conceptual deck with stable built-in `SpaceId` values and one explicit Compose host; Home becomes a command rather than a required space ID.
+- [x] Add independent ordered space configuration and Home anchor for logical `PRIMARY`/`SECONDARY`, with deterministic repair for missing, disabled, unknown, duplicate, or empty configuration.
+- [x] Preserve shared feature data while giving each logical surface independent current space and space-local selection/query/navigation state.
+- [x] Implement targeted Home-to-anchor and anchor-normalization behavior without resetting the other surface.
+- [x] Replace cross-space Back-to-Home with local Back unwinding; consume Back at a space root while preserving the explicit ordinary-app exit case.
+- [x] Validate per-surface order, targeted/repeated Home, fresh Primary Home focus, and local Back on Thor without changing native Home ownership or OEM panel mode.
 - [ ] Add a sparse Ambient space without metrics-dashboard filler.
 - [ ] Replace permanent header/tab/status/footer rows with compact spatial chrome and transient/contextual status presentation.
 - [ ] Add horizontal swipe only after direction locking can be proven not to steal vertical lists, clicks, carousels, previews, or sliders.
@@ -253,7 +254,7 @@ Important requirements:
 - [ ] Restore useful state after process death without restoring invalid display IDs.
 - [x] Replace ad-hoc package refresh with a process-scoped `LauncherApps.Callback`, debounced generation authority, and retryable discovery.
 - [x] Add unit tests for semantic input normalization/deduplication, touch/controller continuation, selection, fixed-deck navigation, and focus invariants.
-- [ ] Add unit tests for independent space orders/anchors, targeted Home, local Back, clamped movement, and malformed persisted-configuration repair.
+- [x] Add unit tests for independent space orders/anchors, targeted Home, local Back, clamped movement, and malformed persisted-configuration repair.
 - [ ] Add targeted device tests for display assignment and task isolation where practical.
 - [x] Keep Diagnostics available only from Settings in debuggable builds; retain structured logging.
 - [ ] Avoid new Gradle modules until code size or dependency boundaries provide a concrete reason.
