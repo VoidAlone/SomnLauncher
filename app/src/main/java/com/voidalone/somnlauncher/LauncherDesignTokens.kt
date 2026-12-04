@@ -66,6 +66,7 @@ internal object SomnSpacing {
 internal object SomnDensityTokens {
     val WideBreakpoint = 600.dp
     val CompactHeightBreakpoint = 500.dp
+    val ChromeTouchTarget = 48.dp
     val CompactListRowVertical = SomnSpacing.Small
     val ListRowVertical = SomnSpacing.Standard
     val CompactListHeaderVertical = SomnSpacing.Tight

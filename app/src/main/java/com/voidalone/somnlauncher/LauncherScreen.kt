@@ -19,7 +19,7 @@ fun LauncherScreen(
         onSpaceChange = onSpaceChange
     ) {
         when (state.space(surface)) {
-            SpaceId.AMBIENT -> HomePage(state, surface, onSelectAndActivate)
+            SpaceId.AMBIENT -> AmbientPage()
             SpaceId.APPLICATIONS -> ApplicationsPage(
                 state,
                 surface,

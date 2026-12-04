@@ -264,9 +264,7 @@ class LauncherSession(private val application: Application) {
 
     fun activateSelection(host: ComponentActivity, surface: LauncherSurface) {
         when (state.space(surface)) {
-            SpaceId.AMBIENT -> state.ambientDestinations(surface)
-                .getOrNull(state.selection(surface))
-                ?.let { state.setSpace(surface, it) }
+            SpaceId.AMBIENT -> Unit
             SpaceId.APPLICATIONS -> {
                 if (state.canRetryDiscovery) retryAppDiscovery() else launchSelected(surface)
             }

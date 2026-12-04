@@ -14,8 +14,8 @@ The first vertical slice can:
 - Launch activities onto a requested display.
 - Isolate secondary launch tests from the launcher's task.
 - Expose the original display/input diagnostics screen from Settings in debuggable builds only.
-- Render independent Ambient, Applications, and Settings spaces in a per-surface order with per-surface Home anchors. Home is a targeted command, while the retained Pass 2 chrome temporarily presents those spaces as tabs until Pass 3B.
-- Offer responsive narrow/wide/short-wide application layouts and touch space tabs. Pass 3B will replace the vertically expensive tab/header/status/footer stack with lighter spatial-shell chrome.
+- Render independent Ambient, Applications, and Settings spaces in a per-surface order with per-surface Home anchors. Home is a targeted command, and one compact bottom navigator presents each surface's order, current space, and logical-focus state.
+- Offer responsive narrow/wide/short-wide application layouts and direct touch space navigation while reserving only one compact shell-chrome row.
 
 Somn is registered as `HOME` and is currently user-selected on the Thor. Primary `MainActivity` is a single-task Home root, while dedicated-affinity, single-top `SecondaryHomeActivity` is the native `SECONDARY_HOME`. Exact Android 13 framework inspection found stock secondary-Home resolution with `config_useSystemProvidedLauncherForSecondary=false`; physical Home and a cold reboot both confirmed that Android automatically gives Somn true Home tasks on displays 0 and 4. `MainActivity` therefore does not launch a delayed explicit lower workspace. A separate single-task `SecondaryWorkspaceActivity` remains only for lower-display `LAUNCHER`/icon-entry compatibility. All hosts share one Compose/session state. `Presentation` remains ordinary non-HOME fallback only.
 
@@ -169,8 +169,8 @@ Important requirements:
 - [x] Implement targeted Home-to-anchor and anchor-normalization behavior without resetting the other surface.
 - [x] Replace cross-space Back-to-Home with local Back unwinding; consume Back at a space root while preserving the explicit ordinary-app exit case.
 - [x] Validate per-surface order, targeted/repeated Home, fresh Primary Home focus, and local Back on Thor without changing native Home ownership or OEM panel mode.
-- [ ] Add a sparse Ambient space without metrics-dashboard filler.
-- [ ] Replace permanent header/tab/status/footer rows with compact spatial chrome and transient/contextual status presentation.
+- [x] Add a sparse Ambient space without metrics-dashboard filler.
+- [x] Replace permanent header/tab/status/footer rows with compact spatial chrome and transient/contextual status presentation.
 - [ ] Add horizontal swipe only after direction locking can be proven not to steal vertical lists, clicks, carousels, previews, or sliders.
 - [ ] Preserve space state when a secondary display appears, disappears, or rotates.
 - [x] Add a semantic Context/Commands action mapped to the Thor square button (`KEYCODE_BUTTON_SELECT`); the command-panel UI remains intentionally pending.
@@ -183,7 +183,7 @@ Important requirements:
 - [x] Split shell chrome, Home, Applications, Settings, shared primitives, and responsive layout into focused files without changing behavior.
 - [x] Implement initial narrow, wide, and short-wide Compose layouts without a fixed-width application side pane.
 - [ ] Introduce a Compose `SomnTheme`/semantic design-system access layer as multiple selectable themes become real; do not mix theme with shell-layout or navigation policy.
-- [ ] Compare content bounds and visible application rows before and after the spatial-shell chrome reduction.
+- [x] Compare content bounds and visible application rows before and after the spatial-shell chrome reduction; Thor Secondary Applications increased from about four full rows to seven plus part of an eighth.
 - [ ] Add application icons with asynchronous loading and a small cache.
 - [ ] Keep animation restrained and tied to navigation or state changes.
 - [ ] Test touch targets without turning the interface into oversized Material card soup.
@@ -201,10 +201,11 @@ Important requirements:
 
 #### Ambient and spatial shell
 
-- [ ] Let Ambient remain deliberately sparse; backdrop, restrained identity, or a clock are sufficient without dashboard cards.
+- [x] Let Ambient remain deliberately sparse; backdrop, restrained identity, or a clock are sufficient without dashboard cards.
 - [ ] Support static app-rendered backdrops now and evaluate procedural hypnagogic visuals, animation, and a separate system-live-wallpaper mode only as explicit future work.
 - [ ] Add persisted per-surface enabled order and Home anchor after the hardcoded spatial model is validated on hardware.
-- [ ] Add a compact direct navigator and later a zoomed-out overview as two presentations of the same ordered spaces.
+- [x] Add a compact direct navigator over the configured ordered spaces.
+- [ ] Add a later zoomed-out overview as another presentation of the same ordered spaces.
 - [ ] Keep recents, launch history, system notifications, and Android task switching outside Ambient unless a concrete launcher-owned workflow emerges.
 
 #### Settings

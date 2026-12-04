@@ -142,7 +142,6 @@ internal fun resolveSettingsAction(
 
 data class SurfaceState(
     val currentSpace: SpaceId,
-    val ambientSelection: Int = 0,
     val applicationSelection: Int = 0,
     val settingsSelection: Int = 0
 )
@@ -167,6 +166,10 @@ class LauncherState(
     var error by mutableStateOf<String?>(null)
         private set
     var status by mutableStateOf("Discovering launchable applications…")
+        private set
+    var statusRevision by mutableStateOf(0)
+        private set
+    var statusExpiresAtNanos by mutableStateOf(nextStatusExpiryNanos())
         private set
     var logicalFocus by mutableStateOf(LauncherSurface.PRIMARY)
         private set
@@ -215,27 +218,35 @@ class LauncherState(
             applicationSelection = result.indexOfFirst { it.componentKey == secondaryComponent }
                 .takeIf { it >= 0 } ?: secondarySurface.applicationSelection.coerceInApps()
         )
-        status = if (result.isEmpty()) "No launchable applications are visible to this user" else "${result.size} applications ready"
+        publishStatus(
+            if (result.isEmpty()) {
+                "No launchable applications are visible to this user"
+            } else {
+                "${result.size} applications ready"
+            }
+        )
     }
 
     fun beginDiscovery() {
         loading = true
         error = null
-        status = if (apps.isEmpty()) {
-            "Discovering launchable applications…"
-        } else {
-            "Refreshing ${apps.size} launchable applications…"
-        }
+        publishStatus(
+            if (apps.isEmpty()) {
+                "Discovering launchable applications…"
+            } else {
+                "Refreshing ${apps.size} launchable applications…"
+            }
+        )
     }
 
     fun showError(message: String) {
         loading = false
         if (apps.isEmpty()) {
             error = message
-            status = "Application discovery failed • press A or touch to retry"
+            publishStatus("Application discovery failed • press A or touch to retry")
         } else {
             error = null
-            status = "Application refresh failed • keeping ${apps.size} known applications"
+            publishStatus("Application refresh failed • keeping ${apps.size} known applications")
         }
     }
 
@@ -250,7 +261,7 @@ class LauncherState(
     }
 
     fun updateStatus(message: String) {
-        status = message
+        publishStatus(message)
     }
 
     fun updateBackdropSettings(settings: BackdropSettings) {
@@ -260,15 +271,15 @@ class LauncherState(
     fun activate(surface: LauncherSurface): Boolean {
         if (surface == LauncherSurface.SECONDARY) {
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) {
-                status = "No secondary display is available"
+                publishStatus("No secondary display is available")
                 return false
             }
             if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) {
-                status = "Secondary display is off"
+                publishStatus("Secondary display is off")
                 return false
             }
             if (!secondarySurfacePresent) {
-                status = "Secondary workspace is not present"
+                publishStatus("Secondary workspace is not present")
                 return false
             }
         }
@@ -295,10 +306,15 @@ class LauncherState(
 
     fun toggleLogicalFocus() {
         if (logicalFocus == LauncherSurface.PRIMARY) {
-            if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) status = "No secondary display is available"
-            else if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) status = "Secondary display is off"
-            else if (!secondarySurfacePresent) status = "Secondary workspace is not present"
-            else logicalFocus = LauncherSurface.SECONDARY
+            if (secondaryDisplayPowerState == SecondaryDisplayPowerState.UNAVAILABLE) {
+                publishStatus("No secondary display is available")
+            } else if (secondaryDisplayPowerState == SecondaryDisplayPowerState.OFF) {
+                publishStatus("Secondary display is off")
+            } else if (!secondarySurfacePresent) {
+                publishStatus("Secondary workspace is not present")
+            } else {
+                logicalFocus = LauncherSurface.SECONDARY
+            }
         } else {
             logicalFocus = LauncherSurface.PRIMARY
         }
@@ -312,9 +328,6 @@ class LauncherState(
 
     fun space(surface: LauncherSurface): SpaceId = surfaceState(surface).currentSpace
 
-    fun ambientDestinations(surface: LauncherSurface): List<SpaceId> =
-        spaceConfiguration(surface).order.filter { it != SpaceId.AMBIENT }
-
     fun settingsActions(surface: LauncherSurface): List<SomnSettingsAction> =
         orderedSettingsActions(
             diagnosticsAvailable = diagnosticsAvailable,
@@ -324,7 +337,7 @@ class LauncherState(
     fun selection(surface: LauncherSurface): Int {
         val surfaceState = surfaceState(surface)
         return when (surfaceState.currentSpace) {
-            SpaceId.AMBIENT -> surfaceState.ambientSelection
+            SpaceId.AMBIENT -> 0
             SpaceId.APPLICATIONS -> surfaceState.applicationSelection
             SpaceId.SETTINGS -> surfaceState.settingsSelection
         }
@@ -335,15 +348,16 @@ class LauncherState(
 
     fun select(surface: LauncherSurface, index: Int) {
         val current = surfaceState(surface)
+        if (current.currentSpace == SpaceId.AMBIENT) return
         val maximum = when (current.currentSpace) {
-            SpaceId.AMBIENT -> ambientDestinations(surface).lastIndex
+            SpaceId.AMBIENT -> return
             SpaceId.APPLICATIONS -> apps.lastIndex
             SpaceId.SETTINGS -> settingsActions(surface).lastIndex
         }
         if (maximum < 0) return
         val safe = index.coerceIn(0, maximum)
         updateSurface(surface, when (current.currentSpace) {
-            SpaceId.AMBIENT -> current.copy(ambientSelection = safe)
+            SpaceId.AMBIENT -> current
             SpaceId.APPLICATIONS -> current.copy(applicationSelection = safe)
             SpaceId.SETTINGS -> current.copy(settingsSelection = safe)
         })
@@ -366,10 +380,10 @@ class LauncherState(
         val anchor = spaceConfiguration(surface).anchor
         if (space(surface) != anchor) {
             setSpace(surface, anchor)
-            status = "${surface.label()} returned to ${anchor.title}"
+            publishStatus("${surface.label()} returned to ${anchor.title}")
         } else {
             normalizeSpaceLanding(surface, anchor)
-            status = "${surface.label()} ${anchor.title} landing"
+            publishStatus("${surface.label()} ${anchor.title} landing")
         }
     }
 
@@ -402,10 +416,10 @@ class LauncherState(
         val mayExitReceiver = targetSurface == receiverSurface &&
             hostRole == LauncherHostRole.PRIMARY_APP_FALLBACK
         val outcome = if (mayExitReceiver) {
-            status = "Leaving Somn app mode"
+            publishStatus("Leaving Somn app mode")
             BackOutcome.EXIT_HOST
         } else {
-            status = "${targetSurface.label()} ${space(targetSurface).title} root"
+            publishStatus("${targetSurface.label()} ${space(targetSurface).title} root")
             BackOutcome.CONSUMED_AT_ROOT
         }
         return BackResult(targetSurface, outcome, finishReceiver = outcome == BackOutcome.EXIT_HOST)
@@ -425,6 +439,12 @@ class LauncherState(
         }
     }
 
+    private fun publishStatus(message: String) {
+        status = message
+        statusRevision += 1
+        statusExpiresAtNanos = nextStatusExpiryNanos()
+    }
+
     /** No built-in space has transient or nested state yet; keep the Home contract explicit. */
     @Suppress("UNUSED_PARAMETER")
     private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) = Unit
@@ -434,3 +454,11 @@ class LauncherState(
 
     private fun Int.coerceInApps(): Int = if (apps.isEmpty()) 0 else coerceIn(apps.indices)
 }
+
+internal const val TRANSIENT_STATUS_DURATION_MILLIS = 3_500L
+
+internal fun nextStatusExpiryNanos(nowNanos: Long = System.nanoTime()): Long =
+    nowNanos + TRANSIENT_STATUS_DURATION_MILLIS * 1_000_000L
+
+internal fun remainingStatusMillis(expiresAtNanos: Long, nowNanos: Long = System.nanoTime()): Long =
+    ((expiresAtNanos - nowNanos) / 1_000_000L).coerceAtLeast(0L)

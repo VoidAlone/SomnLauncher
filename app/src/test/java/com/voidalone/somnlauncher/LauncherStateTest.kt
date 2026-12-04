@@ -13,6 +13,7 @@ class LauncherStateTest {
     fun primaryTouchSelectsAndTakesLogicalFocus() {
         val state = activeSecondaryState()
         state.activate(LauncherSurface.SECONDARY)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
 
         state.touchSelect(LauncherSurface.PRIMARY, 1)
 
@@ -183,7 +184,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun omittedSpacesAreAlsoRemovedFromLocalShortcutActions() {
+    fun omittedApplicationsIsRemovedFromSettingsActions() {
         val state = LauncherState(
             diagnosticsAvailable = true,
             primaryConfigurationInput = SpaceConfigurationInput(
@@ -192,13 +193,10 @@ class LauncherStateTest {
             )
         )
 
-        assertEquals(listOf(SpaceId.SETTINGS), state.ambientDestinations(LauncherSurface.PRIMARY))
         assertFalse(
             SomnSettingsAction.OPEN_APPLICATIONS in
                 state.settingsActions(LauncherSurface.PRIMARY)
         )
-        state.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(0, state.selection(LauncherSurface.PRIMARY))
     }
 
     @Test
@@ -288,6 +286,28 @@ class LauncherStateTest {
     }
 
     @Test
+    fun repeatedIdenticalStatusEventsStillAdvanceTransientRevision() {
+        val state = LauncherState()
+
+        state.updateStatus("Same message")
+        val firstRevision = state.statusRevision
+        val firstExpiry = state.statusExpiresAtNanos
+        state.updateStatus("Same message")
+
+        assertEquals("Same message", state.status)
+        assertEquals(firstRevision + 1, state.statusRevision)
+        assertTrue(state.statusExpiresAtNanos >= firstExpiry)
+        assertEquals(
+            TRANSIENT_STATUS_DURATION_MILLIS,
+            remainingStatusMillis(
+                expiresAtNanos = nextStatusExpiryNanos(nowNanos = 1_000L),
+                nowNanos = 1_000L
+            )
+        )
+        assertEquals(0L, remainingStatusMillis(expiresAtNanos = 500L, nowNanos = 1_000L))
+    }
+
+    @Test
     fun losingSecondaryPowerOrSurfaceReturnsFocusToPrimary() {
         val state = LauncherState()
         state.updateDisplays(4)
@@ -329,12 +349,14 @@ class LauncherStateTest {
     }
 
     @Test
-    fun spaceLocalSelectionSurvivesSpaceChanges() {
+    fun interactiveSpaceLocalSelectionSurvivesSpaceChanges() {
         val state = LauncherState(diagnosticsAvailable = true)
+        state.showApps(listOf(testApp("A"), testApp("B")))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
         state.select(LauncherSurface.PRIMARY, 1)
         state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.PRIMARY, 1)
-        state.setSpace(LauncherSurface.PRIMARY, SpaceId.AMBIENT)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
         state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
@@ -343,16 +365,27 @@ class LauncherStateTest {
     @Test
     fun primaryAndSecondarySpaceStateRemainIndependent() {
         val state = LauncherState(diagnosticsAvailable = true)
+        state.showApps(listOf(testApp("A"), testApp("B")))
 
         state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         state.select(LauncherSurface.PRIMARY, 1)
-        state.setSpace(LauncherSurface.SECONDARY, SpaceId.AMBIENT)
         state.select(LauncherSurface.SECONDARY, 1)
 
         assertEquals(SpaceId.SETTINGS, state.space(LauncherSurface.PRIMARY))
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
-        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.SECONDARY))
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
         assertEquals(1, state.selection(LauncherSurface.SECONDARY))
+    }
+
+    @Test
+    fun ambientHasNoHiddenSelectionForDirectionalInput() {
+        val state = LauncherState()
+
+        state.select(LauncherSurface.PRIMARY, 1)
+        state.navigate(LauncherCommand.DOWN, LauncherSurface.PRIMARY)
+
+        assertEquals(SpaceId.AMBIENT, state.space(LauncherSurface.PRIMARY))
+        assertEquals(0, state.selection(LauncherSurface.PRIMARY))
     }
 
     @Test
