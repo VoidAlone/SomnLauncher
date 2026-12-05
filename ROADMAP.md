@@ -192,7 +192,7 @@ Important requirements:
 
 #### Applications
 
-- [ ] Search and filtering.
+- [x] Search and filtering with independent per-surface queries, stable component-identity selection, and controller/touch/native-editor behavior.
 - [ ] Favorites and user-defined ordering.
 - [ ] Sorting and practical grouping.
 - [x] Listen for current-user package install, removal, change, availability, and label/enablement refresh signals.
@@ -272,14 +272,14 @@ Important requirements:
 
 ## Recommended immediate implementation
 
-The next implementation pass is the spatial-shell foundation defined in [UI_REWORK_PLAN.md](UI_REWORK_PLAN.md):
+The next implementation pass is Applications fundamentals as defined in [UI_REWORK_PLAN.md](UI_REWORK_PLAN.md):
 
-1. Capture primary/secondary visual and viewport baselines.
-2. Introduce stable spaces, per-surface hardcoded order/anchor, targeted Home, local Back, and focused unit coverage without redesigning the UI.
-3. Review the behavior-only diff.
-4. Add Ambient and replace the current vertically expensive shell chrome with a compact spatial navigator and contextual/transient status presentation.
-5. Validate both native Home surfaces, logical focus, controller/keyboard/touch parity, OFF→ON restoration, and content bounds on Thor.
-6. Proceed to Applications search/icons/viewport fundamentals only after the shell geometry is stable.
+1. Add per-surface search state, filtered projections, and stable component-identity selection without coupling those behaviors to one panel arrangement.
+2. Add the compact persistent search presentation and deterministic controller, keyboard, touch, Home, and Back behavior.
+3. Validate native editor focus, IME ownership, resize behavior, and text delivery independently on both Thor displays.
+4. Add normalized application icons with asynchronous loading, in-flight coalescing, package invalidation, and a small bounded cache after search geometry is settled.
+5. Replace fixed application page steps with movement derived from each real visible viewport.
+6. Validate both native Home surfaces, logical focus, controller/keyboard/touch parity, OFF→ON restoration, and viewport retention before adding inspector/context/favorites behavior.
 7. Add persisted order/anchor editing later through the existing DataStore and Settings path.
 
 Context menus, companion projection, Files/Games implementations, new bindings, and speculative plugin or Gradle-module architecture remain outside this pass.

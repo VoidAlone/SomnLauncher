@@ -180,7 +180,11 @@ class LauncherSession(private val application: Application) {
         when (command) {
             LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT,
             LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE -> state.navigate(command)
-            LauncherCommand.CONFIRM -> activateSelection(host, state.logicalFocus)
+            LauncherCommand.CONFIRM -> activateSelection(
+                host = host,
+                surface = state.logicalFocus,
+                commandSourceSurface = sourceSurface
+            )
             LauncherCommand.BACK -> handleBack(
                 host,
                 BackOrigin.SEMANTIC_INPUT,
@@ -262,11 +266,31 @@ class LauncherSession(private val application: Application) {
         Log.i(LAUNCHER_TAG, "event=secondary_workspace_requested reason=$reason displayId=$displayId")
     }
 
-    fun activateSelection(host: ComponentActivity, surface: LauncherSurface) {
+    fun activateSelection(
+        host: ComponentActivity,
+        surface: LauncherSurface,
+        commandSourceSurface: LauncherSurface = surface
+    ) {
         when (state.space(surface)) {
             SpaceId.AMBIENT -> Unit
             SpaceId.APPLICATIONS -> {
-                if (state.canRetryDiscovery) retryAppDiscovery() else launchSelected(surface)
+                when (state.confirmApplications(surface)) {
+                    ApplicationsConfirmResult.LAUNCH_SELECTED -> launchSelected(surface)
+                    ApplicationsConfirmResult.IME_REQUESTED -> {
+                        if (commandSourceSurface != surface) {
+                            state.updateStatus(
+                                "Keyboard requested • touch SEARCH here if it stays hidden"
+                            )
+                        }
+                    }
+                    ApplicationsConfirmResult.NOTHING_SELECTED -> {
+                        if (state.canRetryDiscovery) {
+                            retryAppDiscovery()
+                        } else {
+                            state.updateStatus("Nothing is selected")
+                        }
+                    }
+                }
             }
             SpaceId.SETTINGS -> activateSettingsAction(host, surface)
         }
@@ -399,11 +423,16 @@ class LauncherSession(private val application: Application) {
     }
 
     fun activateTouchedSelection(host: ComponentActivity, surface: LauncherSurface) {
-        if (state.touchActivate(surface)) activateSelection(host, surface)
+        if (!state.touchActivate(surface)) return
+        if (state.space(surface) == SpaceId.APPLICATIONS) {
+            launchSelected(surface)
+        } else {
+            activateSelection(host, surface)
+        }
     }
 
-    fun selectAndActivateTouchedSelection(host: ComponentActivity, surface: LauncherSurface, index: Int) {
-        if (state.touchSelect(surface, index)) activateSelection(host, surface)
+    fun selectAndActivateTouchedSetting(host: ComponentActivity, surface: LauncherSurface, index: Int) {
+        if (state.touchSelectSetting(surface, index)) activateSelection(host, surface)
     }
 
     fun launchSelected(surface: LauncherSurface) {

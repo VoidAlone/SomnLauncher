@@ -168,6 +168,83 @@ class SemanticInputMapperTest {
     }
 
     @Test
+    fun activeTextInputGivesPrintableKeyboardBindingsToEditor() {
+        val mapper = SemanticInputMapper()
+        val printableControls = listOf(
+            InputControl.KEY_W,
+            InputControl.KEY_S,
+            InputControl.KEY_A,
+            InputControl.KEY_D,
+            InputControl.LEFT_BRACKET,
+            InputControl.RIGHT_BRACKET,
+            InputControl.SPACE,
+            InputControl.KEY_F,
+            InputControl.KEY_P,
+            InputControl.KEY_T
+        )
+
+        printableControls.forEach { control ->
+            val down = mapper.process(
+                input(control, origin = InputOrigin.KEYBOARD),
+                textInputActive = true
+            )
+            val up = mapper.process(
+                input(control, phase = InputPhase.UP, origin = InputOrigin.KEYBOARD),
+                textInputActive = true
+            )
+            assertNull(control.name, down.command)
+            assertFalse(control.name, down.consume)
+            assertNull(control.name, up.command)
+            assertFalse(control.name, up.consume)
+        }
+    }
+
+    @Test
+    fun activeTextInputKeepsControllerAndNonPrintableKeyboardControlsSemantic() {
+        val mapper = SemanticInputMapper()
+
+        assertEquals(
+            LauncherCommand.LEFT,
+            mapper.process(
+                input(InputControl.DPAD_LEFT, origin = InputOrigin.DPAD),
+                textInputActive = true
+            ).command
+        )
+        assertEquals(
+            LauncherCommand.CONFIRM,
+            mapper.process(
+                input(InputControl.BUTTON_A, origin = InputOrigin.GAMEPAD),
+                textInputActive = true
+            ).command
+        )
+        assertEquals(
+            LauncherCommand.CONFIRM,
+            mapper.process(
+                input(InputControl.ENTER, origin = InputOrigin.KEYBOARD),
+                textInputActive = true
+            ).command
+        )
+        assertEquals(
+            LauncherCommand.BACK,
+            mapper.process(
+                input(InputControl.ESCAPE, origin = InputOrigin.KEYBOARD),
+                textInputActive = true
+            ).command
+        )
+    }
+
+    @Test
+    fun inactiveTextInputPreservesPrintableKeyboardBindings() {
+        assertEquals(
+            LauncherCommand.UP,
+            SemanticInputMapper().process(
+                input(InputControl.KEY_W, origin = InputOrigin.KEYBOARD),
+                textInputActive = false
+            ).command
+        )
+    }
+
+    @Test
     fun xPStartAndTAreNormalizedButUnboundAndPassThrough() {
         val mapper = SemanticInputMapper()
         listOf(

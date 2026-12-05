@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,12 +31,17 @@ import androidx.compose.ui.text.style.TextOverflow
 internal fun ApplicationsPage(
     state: LauncherState,
     surface: LauncherSurface,
-    onSelect: (Int) -> Unit,
+    onSelect: (String) -> Unit,
     onActivate: () -> Unit,
     onRetryDiscovery: () -> Unit,
-    onToggleFocus: () -> Unit
+    onToggleFocus: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSearchTouch: () -> Unit,
+    onConsumeImeRequest: (Long) -> Unit,
+    onTextInputActiveChanged: (Boolean) -> Unit
 ) {
-    val selected = state.selection(surface)
+    val applications = state.applicationsState(surface)
+    val projectedApps = state.projectedApps(surface)
     val listState = rememberLazyListState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val showSidePane = maxWidth >= SomnDensityTokens.WideBreakpoint
@@ -44,12 +49,17 @@ internal fun ApplicationsPage(
         val list: @Composable (Modifier) -> Unit = { modifier ->
             ApplicationList(
                 state = state,
-                selected = selected,
+                applications = applications,
+                projectedApps = projectedApps,
                 compact = compact,
                 modifier = modifier,
                 listState = listState,
                 onSelect = onSelect,
-                onRetryDiscovery = onRetryDiscovery
+                onRetryDiscovery = onRetryDiscovery,
+                onQueryChange = onQueryChange,
+                onSearchTouch = onSearchTouch,
+                onConsumeImeRequest = onConsumeImeRequest,
+                onTextInputActiveChanged = onTextInputActiveChanged
             )
         }
         if (showSidePane) {
@@ -81,17 +91,35 @@ internal fun ApplicationsPage(
 @Composable
 private fun ApplicationList(
     state: LauncherState,
-    selected: Int,
+    applications: ApplicationsState,
+    projectedApps: List<LauncherApp>,
     compact: Boolean,
     modifier: Modifier,
     listState: LazyListState,
-    onSelect: (Int) -> Unit,
-    onRetryDiscovery: () -> Unit
+    onSelect: (String) -> Unit,
+    onRetryDiscovery: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSearchTouch: () -> Unit,
+    onConsumeImeRequest: (Long) -> Unit,
+    onTextInputActiveChanged: (Boolean) -> Unit
 ) {
-    LaunchedEffect(selected, state.apps.size) {
-        if (state.apps.isNotEmpty()) listState.animateScrollToItem(selected)
+    val selectedIndex = projectedApps.indexOfFirst {
+        it.componentKey == applications.selectedComponentKey
+    }
+    LaunchedEffect(applications.selectedComponentKey, selectedIndex, projectedApps.size) {
+        if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
     }
     Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
+        ApplicationSearch(
+            applications = applications,
+            resultCount = projectedApps.size,
+            totalCount = state.apps.size,
+            compact = compact,
+            onQueryChange = onQueryChange,
+            onSearchTouch = onSearchTouch,
+            onConsumeImeRequest = onConsumeImeRequest,
+            onTextInputActiveChanged = onTextInputActiveChanged
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -113,7 +141,12 @@ private fun ApplicationList(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                state.apps.size.toString().padStart(3, '0'),
+                if (applications.query.isEmpty()) {
+                    state.apps.size.toString().padStart(3, '0')
+                } else {
+                    "${projectedApps.size.toString().padStart(3, '0')} / " +
+                        state.apps.size.toString().padStart(3, '0')
+                },
                 color = SomnColors.MutedText,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                 fontSize = SomnTypographyRoles.Metadata.fontSize
@@ -130,13 +163,24 @@ private fun ApplicationList(
                 )
             state.apps.isEmpty() ->
                 MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", SomnColors.MutedText)
+            projectedApps.isEmpty() ->
+                MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", SomnColors.MutedText)
             else ->
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    itemsIndexed(
-                        state.apps,
-                        key = { _, app -> app.component.flattenToString() }
-                    ) { index, app ->
-                        ApplicationRow(app, index, selected, compact, onSelect)
+                    items(
+                        projectedApps,
+                        key = LauncherApp::componentKey
+                    ) { app ->
+                        val catalogIndex = state.apps.indexOfFirst {
+                            it.componentKey == app.componentKey
+                        }.coerceAtLeast(0)
+                        ApplicationRow(
+                            app = app,
+                            catalogIndex = catalogIndex,
+                            isSelected = app.componentKey == applications.selectedComponentKey,
+                            compact = compact,
+                            onSelect = onSelect
+                        )
                     }
                 }
         }
@@ -146,12 +190,11 @@ private fun ApplicationList(
 @Composable
 private fun ApplicationRow(
     app: LauncherApp,
-    index: Int,
-    selected: Int,
+    catalogIndex: Int,
+    isSelected: Boolean,
     compact: Boolean,
-    onSelect: (Int) -> Unit
+    onSelect: (String) -> Unit
 ) {
-    val isSelected = index == selected
     Row(
         Modifier
             .fillMaxWidth()
@@ -160,7 +203,7 @@ private fun ApplicationRow(
                 if (isSelected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
                 if (isSelected) SomnSelectionTokens.Border else Color.Transparent
             )
-            .clickable { onSelect(index) }
+            .clickable { onSelect(app.componentKey) }
             .padding(
                 horizontal = SomnSpacing.Comfortable,
                 vertical = if (compact) {
@@ -177,7 +220,7 @@ private fun ApplicationRow(
             fontFamily = SomnTypographyRoles.MonospaceBody.fontFamily
         )
         Text(
-            (index + 1).toString().padStart(3, '0'),
+            (catalogIndex + 1).toString().padStart(3, '0'),
             Modifier.padding(horizontal = SomnSpacing.Standard),
             color = if (isSelected) SomnSelectionTokens.SelectedIndex else SomnColors.MutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,

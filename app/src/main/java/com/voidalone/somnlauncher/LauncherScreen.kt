@@ -6,12 +6,16 @@ import androidx.compose.runtime.Composable
 fun LauncherScreen(
     state: LauncherState,
     surface: LauncherSurface,
-    onSelect: (Int) -> Unit,
-    onSelectAndActivate: (Int) -> Unit,
+    onSelectApplication: (String) -> Unit,
+    onSelectAndActivateSetting: (Int) -> Unit,
     onActivate: () -> Unit,
     onSpaceChange: (SpaceId) -> Unit,
     onRetryDiscovery: () -> Unit,
-    onToggleFocus: () -> Unit
+    onToggleFocus: () -> Unit,
+    onApplicationsQueryChange: (String) -> Unit,
+    onSearchTouch: () -> Unit,
+    onConsumeImeRequest: (Long) -> Unit,
+    onTextInputActiveChanged: (Boolean) -> Unit
 ) {
     LauncherShell(
         state = state,
@@ -23,12 +27,16 @@ fun LauncherScreen(
             SpaceId.APPLICATIONS -> ApplicationsPage(
                 state,
                 surface,
-                onSelect,
+                onSelectApplication,
                 onActivate,
                 onRetryDiscovery,
-                onToggleFocus
+                onToggleFocus,
+                onApplicationsQueryChange,
+                onSearchTouch,
+                onConsumeImeRequest,
+                onTextInputActiveChanged
             )
-            SpaceId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivate)
+            SpaceId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivateSetting)
         }
     }
 }

@@ -167,11 +167,17 @@ class SemanticInputMapper(
     private var lastEventTime = Long.MIN_VALUE
     private var lastDeviceId = UNKNOWN_INPUT_DEVICE_ID
 
-    fun process(event: KeyEvent): SemanticInputResult =
-        process(AndroidKeyNormalizer.normalize(event))
+    fun process(event: KeyEvent, textInputActive: Boolean = false): SemanticInputResult =
+        process(AndroidKeyNormalizer.normalize(event), textInputActive)
 
-    fun process(input: NormalizedKeyInput?): SemanticInputResult {
+    fun process(
+        input: NormalizedKeyInput?,
+        textInputActive: Boolean = false
+    ): SemanticInputResult {
         input ?: return SemanticInputResult(null, consume = false, control = null)
+        if (textInputActive && input.origin == InputOrigin.KEYBOARD && input.control.isPrintableKeyboardControl()) {
+            return SemanticInputResult(null, consume = false, control = input.control)
+        }
         val command = bindings.command(input.control)
             ?: return SemanticInputResult(null, consume = false, control = input.control)
         if (input.phase == InputPhase.UP) {
@@ -208,4 +214,22 @@ class SemanticInputMapper(
             (command == LauncherCommand.BACK &&
                 pair == setOf(InputControl.BUTTON_B, InputControl.BACK))
     }
+}
+
+/**
+ * Keyboard characters belong to the native editor while it owns focus. Controller and D-pad
+ * controls continue through Somn's semantic bindings even when a search editor is active.
+ */
+private fun InputControl.isPrintableKeyboardControl(): Boolean = when (this) {
+    InputControl.KEY_W,
+    InputControl.KEY_S,
+    InputControl.KEY_A,
+    InputControl.KEY_D,
+    InputControl.LEFT_BRACKET,
+    InputControl.RIGHT_BRACKET,
+    InputControl.SPACE,
+    InputControl.KEY_F,
+    InputControl.KEY_P,
+    InputControl.KEY_T -> true
+    else -> false
 }

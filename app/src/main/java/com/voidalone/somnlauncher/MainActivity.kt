@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
     private val displayManager get() = session.displayManager
     private var secondaryPresentation: LauncherPresentation? = null
     private var primaryHostRole = LauncherHostRole.PRIMARY_APP_FALLBACK
+    private var primaryTextInputActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,14 +73,22 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                 LauncherScreen(
                     state = state,
                     surface = LauncherSurface.PRIMARY,
-                    onSelect = { state.touchSelect(LauncherSurface.PRIMARY, it) },
-                    onSelectAndActivate = {
-                        session.selectAndActivateTouchedSelection(this, LauncherSurface.PRIMARY, it)
+                    onSelectApplication = { state.touchSelect(LauncherSurface.PRIMARY, it) },
+                    onSelectAndActivateSetting = {
+                        session.selectAndActivateTouchedSetting(this, LauncherSurface.PRIMARY, it)
                     },
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.PRIMARY) },
                     onSpaceChange = { state.touchSpace(LauncherSurface.PRIMARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.PRIMARY) },
-                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
+                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
+                    onApplicationsQueryChange = {
+                        state.updateApplicationsQuery(LauncherSurface.PRIMARY, it)
+                    },
+                    onSearchTouch = { state.touchSearch(LauncherSurface.PRIMARY) },
+                    onConsumeImeRequest = {
+                        state.consumeApplicationsImeRequest(LauncherSurface.PRIMARY, it)
+                    },
+                    onTextInputActiveChanged = { primaryTextInputActive = it }
                 )
             }
         }
@@ -126,7 +136,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event)
+        val input = inputMapper.process(event, textInputActive = primaryTextInputActive)
         if (session.dispatchInput(this, input, LauncherSurface.PRIMARY, currentHostRole())) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)
@@ -194,13 +204,22 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                         LauncherHostRole.PRESENTATION_FALLBACK
                     )
                 },
-                select = { index -> state.touchSelect(LauncherSurface.SECONDARY, index) },
-                selectAndActivate = { index ->
-                    session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, index)
+                selectApplication = { componentKey ->
+                    state.touchSelect(LauncherSurface.SECONDARY, componentKey)
+                },
+                selectAndActivateSetting = { index ->
+                    session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, index)
                 },
                 activate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
                 spaceChange = { space -> state.touchSpace(LauncherSurface.SECONDARY, space) },
                 retryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
+                queryChange = {
+                    state.updateApplicationsQuery(LauncherSurface.SECONDARY, it)
+                },
+                searchTouch = { state.touchSearch(LauncherSurface.SECONDARY) },
+                consumeImeRequest = {
+                    state.consumeApplicationsImeRequest(LauncherSurface.SECONDARY, it)
+                },
                 dismissed = { dismissed ->
                     session.secondaryDisplayCoordinator.unregisterPresentationHost(dismissed)
                     if (shouldClearPresentation(secondaryPresentation, dismissed)) {
@@ -258,21 +277,26 @@ private class LauncherPresentation(
     private val state: LauncherState,
     private val commandSink: (LauncherCommand) -> Unit,
     private val inputSink: (SemanticInputResult) -> Boolean,
-    private val select: (Int) -> Unit,
-    private val selectAndActivate: (Int) -> Unit,
+    private val selectApplication: (String) -> Unit,
+    private val selectAndActivateSetting: (Int) -> Unit,
     private val activate: () -> Unit,
     private val spaceChange: (SpaceId) -> Unit,
     private val retryDiscovery: () -> Unit,
+    private val queryChange: (String) -> Unit,
+    private val searchTouch: () -> Unit,
+    private val consumeImeRequest: (Long) -> Unit,
     private val dismissed: (LauncherPresentation) -> Unit
 ) : Presentation(host, targetDisplay) {
     private val inputMapper = SemanticInputMapper()
     private var composeView: ComposeView? = null
+    private var textInputActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Presentation Back is contained like every secondary root; it is never Dialog-cancelled.
         setCancelable(false)
         window?.setBackgroundDrawable(ColorDrawable(0xFF091113.toInt()))
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.decorView?.apply {
             setViewTreeLifecycleOwner(host)
             setViewTreeViewModelStoreOwner(host)
@@ -285,12 +309,16 @@ private class LauncherPresentation(
                     LauncherScreen(
                         state = state,
                         surface = LauncherSurface.SECONDARY,
-                        onSelect = select,
-                        onSelectAndActivate = selectAndActivate,
+                        onSelectApplication = selectApplication,
+                        onSelectAndActivateSetting = selectAndActivateSetting,
                         onActivate = activate,
                         onSpaceChange = spaceChange,
                         onRetryDiscovery = retryDiscovery,
-                        onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
+                        onToggleFocus = { commandSink(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
+                        onApplicationsQueryChange = queryChange,
+                        onSearchTouch = searchTouch,
+                        onConsumeImeRequest = consumeImeRequest,
+                        onTextInputActiveChanged = { textInputActive = it }
                     )
                 }
             }
@@ -305,7 +333,7 @@ private class LauncherPresentation(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event)
+        val input = inputMapper.process(event, textInputActive = textInputActive)
         if (inputSink(input)) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)

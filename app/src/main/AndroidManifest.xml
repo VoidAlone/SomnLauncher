@@ -24,7 +24,8 @@
             android:launchMode="singleTop"
             android:stateNotNeeded="true"
             android:taskAffinity="${applicationId}.secondaryhome"
-            android:theme="@style/Theme.SomnLauncher">
+            android:theme="@style/Theme.SomnLauncher"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -38,7 +39,8 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="${applicationId}.secondaryworkspace"
-            android:theme="@style/Theme.SomnLauncher" />
+            android:theme="@style/Theme.SomnLauncher"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".DisplayTestActivity"
             android:exported="false"

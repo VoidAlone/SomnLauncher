@@ -35,6 +35,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     private val inputMapper = SemanticInputMapper()
     private val hostToken = Any()
     private var registered = false
+    private var textInputActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,14 +59,24 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                 LauncherScreen(
                     state = state,
                     surface = LauncherSurface.SECONDARY,
-                    onSelect = { state.touchSelect(LauncherSurface.SECONDARY, it) },
-                    onSelectAndActivate = {
-                        session.selectAndActivateTouchedSelection(this, LauncherSurface.SECONDARY, it)
+                    onSelectApplication = {
+                        state.touchSelect(LauncherSurface.SECONDARY, it)
+                    },
+                    onSelectAndActivateSetting = {
+                        session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, it)
                     },
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
                     onSpaceChange = { state.touchSpace(LauncherSurface.SECONDARY, it) },
                     onRetryDiscovery = { session.retryTouchedDiscovery(LauncherSurface.SECONDARY) },
-                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) }
+                    onToggleFocus = { handleCommand(LauncherCommand.TOGGLE_LOGICAL_FOCUS) },
+                    onApplicationsQueryChange = {
+                        state.updateApplicationsQuery(LauncherSurface.SECONDARY, it)
+                    },
+                    onSearchTouch = { state.touchSearch(LauncherSurface.SECONDARY) },
+                    onConsumeImeRequest = {
+                        state.consumeApplicationsImeRequest(LauncherSurface.SECONDARY, it)
+                    },
+                    onTextInputActiveChanged = { textInputActive = it }
                 )
             }
         }
@@ -104,7 +115,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event)
+        val input = inputMapper.process(event, textInputActive = textInputActive)
         if (session.dispatchInput(this, input, LauncherSurface.SECONDARY, hostRole)) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)

@@ -8,11 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 data class LauncherApp(
-    val label: String,
+    override val label: String,
     val component: ComponentName,
     val user: UserHandle,
-    val componentKey: String = component.flattenToString()
-)
+    override val componentKey: String = component.flattenToString(),
+    override val packageName: String = component.packageName
+) : ApplicationProjectionItem
 
 enum class LauncherSurface { PRIMARY, SECONDARY }
 
@@ -36,7 +37,7 @@ enum class LauncherHostRole {
     PRESENTATION_FALLBACK
 }
 
-enum class BackOutcome { CONSUMED_AT_ROOT, EXIT_HOST }
+enum class BackOutcome { LOCAL_UNWIND, CONSUMED_AT_ROOT, EXIT_HOST }
 
 enum class BackOrigin { SEMANTIC_INPUT, ANDROID_SYSTEM }
 
@@ -142,9 +143,11 @@ internal fun resolveSettingsAction(
 
 data class SurfaceState(
     val currentSpace: SpaceId,
-    val applicationSelection: Int = 0,
+    val applications: ApplicationsState = ApplicationsState(),
     val settingsSelection: Int = 0
 )
+
+enum class ApplicationsConfirmResult { LAUNCH_SELECTED, IME_REQUESTED, NOTHING_SELECTED }
 
 enum class LauncherCommand {
     UP, DOWN, LEFT, RIGHT, CONFIRM, BACK,
@@ -205,18 +208,14 @@ class LauncherState(
         get() = apps.isEmpty() && error != null && !loading
 
     fun showApps(result: List<LauncherApp>) {
-        val primaryComponent = apps.getOrNull(primarySurface.applicationSelection)?.componentKey
-        val secondaryComponent = apps.getOrNull(secondarySurface.applicationSelection)?.componentKey
         apps = result
         loading = false
         error = null
         primarySurface = primarySurface.copy(
-            applicationSelection = result.indexOfFirst { it.componentKey == primaryComponent }
-                .takeIf { it >= 0 } ?: primarySurface.applicationSelection.coerceInApps()
+            applications = primarySurface.applications.reconcile(result)
         )
         secondarySurface = secondarySurface.copy(
-            applicationSelection = result.indexOfFirst { it.componentKey == secondaryComponent }
-                .takeIf { it >= 0 } ?: secondarySurface.applicationSelection.coerceInApps()
+            applications = secondarySurface.applications.reconcile(result)
         )
         publishStatus(
             if (result.isEmpty()) {
@@ -287,10 +286,29 @@ class LauncherState(
         return true
     }
 
-    /** Selects from touch and reports whether the surface is eligible for an immediate action. */
-    fun touchSelect(surface: LauncherSurface, index: Int): Boolean {
+    /** Stable-identity touch selection; catalog indexes are not stored as selection identity. */
+    fun touchSelect(surface: LauncherSurface, componentKey: String): Boolean {
         if (!activateForTouch(surface)) return false
+        val current = surfaceState(surface)
+        if (current.currentSpace != SpaceId.APPLICATIONS) return false
+        if (projectedApps(surface).none { it.componentKey == componentKey }) return false
+        val next = current.applications.select(componentKey, apps)
+        updateSurface(surface, current.copy(applications = next))
+        return true
+    }
+
+    fun touchSelectSetting(surface: LauncherSurface, index: Int): Boolean {
+        if (!activateForTouch(surface)) return false
+        if (space(surface) != SpaceId.SETTINGS) return false
         select(surface, index)
+        return true
+    }
+
+    fun touchSearch(surface: LauncherSurface): Boolean {
+        if (!activateForTouch(surface)) return false
+        val current = surfaceState(surface)
+        if (current.currentSpace != SpaceId.APPLICATIONS) return false
+        updateSurface(surface, current.copy(applications = current.applications.requestIme()))
         return true
     }
 
@@ -338,34 +356,93 @@ class LauncherState(
         val surfaceState = surfaceState(surface)
         return when (surfaceState.currentSpace) {
             SpaceId.AMBIENT -> 0
-            SpaceId.APPLICATIONS -> surfaceState.applicationSelection
+            SpaceId.APPLICATIONS -> projectedApps(surface).indexOfFirst {
+                it.componentKey == surfaceState.applications.selectedComponentKey
+            }.coerceAtLeast(0)
             SpaceId.SETTINGS -> surfaceState.settingsSelection
         }
     }
 
     fun selectedApp(surface: LauncherSurface): LauncherApp? =
-        apps.getOrNull(surfaceState(surface).applicationSelection)
+        surfaceState(surface).applications.selectedComponentKey?.let { selected ->
+            projectedApps(surface).firstOrNull { it.componentKey == selected }
+        }
+
+    fun applicationsState(surface: LauncherSurface): ApplicationsState =
+        surfaceState(surface).applications
+
+    fun projectedApps(surface: LauncherSurface): List<LauncherApp> =
+        projectApplications(apps, applicationsState(surface).query)
+
+    fun updateApplicationsQuery(surface: LauncherSurface, query: String) {
+        val current = surfaceState(surface)
+        updateSurface(
+            surface,
+            current.copy(applications = current.applications.withQuery(query, apps))
+        )
+    }
+
+    fun consumeApplicationsImeRequest(surface: LauncherSurface, revision: Long) {
+        val current = surfaceState(surface)
+        updateSurface(
+            surface,
+            current.copy(applications = current.applications.consumeImeRequest(revision))
+        )
+    }
+
+    fun confirmApplications(surface: LauncherSurface = logicalFocus): ApplicationsConfirmResult {
+        val current = surfaceState(surface)
+        if (current.currentSpace != SpaceId.APPLICATIONS) {
+            return ApplicationsConfirmResult.NOTHING_SELECTED
+        }
+        if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
+            updateSurface(surface, current.copy(applications = current.applications.requestIme()))
+            return ApplicationsConfirmResult.IME_REQUESTED
+        }
+        return if (selectedApp(surface) != null) {
+            ApplicationsConfirmResult.LAUNCH_SELECTED
+        } else {
+            ApplicationsConfirmResult.NOTHING_SELECTED
+        }
+    }
 
     fun select(surface: LauncherSurface, index: Int) {
         val current = surfaceState(surface)
         if (current.currentSpace == SpaceId.AMBIENT) return
         val maximum = when (current.currentSpace) {
             SpaceId.AMBIENT -> return
-            SpaceId.APPLICATIONS -> apps.lastIndex
+            SpaceId.APPLICATIONS -> projectedApps(surface).lastIndex
             SpaceId.SETTINGS -> settingsActions(surface).lastIndex
         }
         if (maximum < 0) return
         val safe = index.coerceIn(0, maximum)
         updateSurface(surface, when (current.currentSpace) {
             SpaceId.AMBIENT -> current
-            SpaceId.APPLICATIONS -> current.copy(applicationSelection = safe)
+            SpaceId.APPLICATIONS -> current.copy(
+                applications = current.applications.select(
+                    projectedApps(surface)[safe].componentKey,
+                    apps
+                )
+            )
             SpaceId.SETTINGS -> current.copy(settingsSelection = safe)
         })
     }
 
     fun setSpace(surface: LauncherSurface, space: SpaceId): Boolean {
         if (space !in spaceConfiguration(surface).order) return false
-        updateSurface(surface, surfaceState(surface).copy(currentSpace = space))
+        val current = surfaceState(surface)
+        val applications = if (
+            current.currentSpace == SpaceId.APPLICATIONS &&
+            space != SpaceId.APPLICATIONS
+        ) {
+            current.applications.copy(pendingImeRequestRevision = null)
+        } else {
+            current.applications
+        }
+        updateSurface(
+            surface,
+            current.copy(currentSpace = space, applications = applications)
+        )
         return true
     }
 
@@ -378,18 +455,24 @@ class LauncherState(
     fun handleHome(surface: LauncherSurface) {
         if (!activate(surface)) return
         val anchor = spaceConfiguration(surface).anchor
-        if (space(surface) != anchor) {
+        val moved = space(surface) != anchor
+        if (moved) {
             setSpace(surface, anchor)
-            publishStatus("${surface.label()} returned to ${anchor.title}")
-        } else {
-            normalizeSpaceLanding(surface, anchor)
-            publishStatus("${surface.label()} ${anchor.title} landing")
         }
+        normalizeSpaceLanding(surface, anchor)
+        publishStatus(
+            if (moved) "${surface.label()} returned to ${anchor.title}"
+            else "${surface.label()} ${anchor.title} landing"
+        )
     }
 
     fun navigate(command: LauncherCommand, surface: LauncherSurface = logicalFocus) {
         if (command == LauncherCommand.PREVIOUS_SPACE || command == LauncherCommand.NEXT_SPACE) {
             changeSpace(surface, if (command == LauncherCommand.PREVIOUS_SPACE) -1 else 1)
+            return
+        }
+        if (space(surface) == SpaceId.APPLICATIONS) {
+            navigateApplications(command, surface)
             return
         }
         val delta = when (command) {
@@ -415,6 +498,10 @@ class LauncherState(
         }
         val mayExitReceiver = targetSurface == receiverSurface &&
             hostRole == LauncherHostRole.PRIMARY_APP_FALLBACK
+        if (space(targetSurface) == SpaceId.APPLICATIONS && unwindApplications(targetSurface)) {
+            publishStatus("${targetSurface.label()} APPLICATIONS")
+            return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
+        }
         val outcome = if (mayExitReceiver) {
             publishStatus("Leaving Somn app mode")
             BackOutcome.EXIT_HOST
@@ -445,14 +532,72 @@ class LauncherState(
         statusExpiresAtNanos = nextStatusExpiryNanos()
     }
 
-    /** No built-in space has transient or nested state yet; keep the Home contract explicit. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) = Unit
+    private fun navigateApplications(command: LauncherCommand, surface: LauncherSurface) {
+        val current = surfaceState(surface)
+        val applications = current.applications
+        val projection = projectedApps(surface)
+        val index = projection.indexOfFirst {
+            it.componentKey == applications.selectedComponentKey
+        }
+        val next = when (command) {
+            LauncherCommand.UP -> {
+                if (applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) return
+                if (index <= 0) applications.targetSearch()
+                else applications.select(projection[index - 1].componentKey, apps)
+            }
+            LauncherCommand.DOWN -> {
+                if (applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
+                    applications.copy(
+                        interactionTarget = ApplicationsInteractionTarget.LIST,
+                        pendingImeRequestRevision = null
+                    )
+                } else if (index >= 0 && index < projection.lastIndex) {
+                    applications.select(projection[index + 1].componentKey, apps)
+                } else {
+                    return
+                }
+            }
+            LauncherCommand.LEFT, LauncherCommand.RIGHT -> {
+                if (applications.interactionTarget != ApplicationsInteractionTarget.LIST ||
+                    projection.isEmpty()
+                ) return
+                val delta = if (command == LauncherCommand.LEFT) -8 else 8
+                val safe = (index.coerceAtLeast(0) + delta).coerceIn(projection.indices)
+                applications.select(projection[safe].componentKey, apps)
+            }
+            else -> return
+        }
+        updateSurface(surface, current.copy(applications = next))
+    }
+
+    private fun unwindApplications(surface: LauncherSurface): Boolean {
+        val current = surfaceState(surface)
+        val applications = current.applications
+        val next = when {
+            applications.interactionTarget == ApplicationsInteractionTarget.SEARCH ->
+                applications.copy(
+                    interactionTarget = ApplicationsInteractionTarget.LIST,
+                    pendingImeRequestRevision = null
+                )
+            applications.query.isNotEmpty() -> applications.withQuery("", apps)
+            else -> return false
+        }
+        updateSurface(surface, current.copy(applications = next))
+        return true
+    }
+
+    private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) {
+        if (space != SpaceId.APPLICATIONS) return
+        val current = surfaceState(surface)
+        updateSurface(
+            surface,
+            current.copy(applications = current.applications.normalizeLanding(apps))
+        )
+    }
 
     private fun LauncherSurface.label(): String =
         name.lowercase().replaceFirstChar { it.uppercase() }
 
-    private fun Int.coerceInApps(): Int = if (apps.isEmpty()) 0 else coerceIn(apps.indices)
 }
 
 internal const val TRANSIENT_STATUS_DURATION_MILLIS = 3_500L

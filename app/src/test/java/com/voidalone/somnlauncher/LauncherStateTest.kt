@@ -15,7 +15,7 @@ class LauncherStateTest {
         state.activate(LauncherSurface.SECONDARY)
         state.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
 
-        state.touchSelect(LauncherSurface.PRIMARY, 1)
+        state.touchSelectSetting(LauncherSurface.PRIMARY, 1)
 
         assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
         assertEquals(1, state.selection(LauncherSurface.PRIMARY))
@@ -38,7 +38,7 @@ class LauncherStateTest {
         off.select(LauncherSurface.SECONDARY, 1)
         val offSelection = off.selection(LauncherSurface.SECONDARY)
         off.updateDisplays(4, SecondaryDisplayPowerState.OFF)
-        assertFalse(off.touchSelect(LauncherSurface.SECONDARY, 2))
+        assertFalse(off.touchSelectSetting(LauncherSurface.SECONDARY, 2))
         assertEquals(LauncherSurface.PRIMARY, off.logicalFocus)
         assertEquals(offSelection, off.selection(LauncherSurface.SECONDARY))
         assertFalse(off.touchActivate(LauncherSurface.SECONDARY))
@@ -58,7 +58,7 @@ class LauncherStateTest {
     fun controllerNavigationContinuesFromTouchedSurfaceSelection() {
         val state = activeSecondaryState(diagnosticsAvailable = true)
         state.touchSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
-        state.touchSelect(LauncherSurface.SECONDARY, 0)
+        state.touchSelectSetting(LauncherSurface.SECONDARY, 0)
 
         state.navigate(LauncherCommand.DOWN)
 
@@ -677,6 +677,169 @@ class LauncherStateTest {
         assertEquals(9, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
+
+    @Test
+    fun applicationQueriesAndSelectionsAreIndependentPerSurface() {
+        val state = activeSecondaryState()
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.showApps(listOf(alpha, beta))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "alpha")
+        state.updateApplicationsQuery(LauncherSurface.SECONDARY, "beta")
+
+        assertEquals(listOf(alpha), state.projectedApps(LauncherSurface.PRIMARY))
+        assertEquals(listOf(beta), state.projectedApps(LauncherSurface.SECONDARY))
+        assertEquals(alpha.componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(beta.componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+    }
+
+    @Test
+    fun applicationsControllerMovesBetweenSearchAndProjectedList() {
+        val state = LauncherState()
+        val apps = listOf(testApp("Alpha"), testApp("Beta"), testApp("Gamma"))
+        state.showApps(apps)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "a")
+
+        state.navigate(LauncherCommand.UP, LauncherSurface.PRIMARY)
+        assertEquals(
+            ApplicationsInteractionTarget.SEARCH,
+            state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
+        )
+        assertEquals(null, state.applicationsState(LauncherSurface.PRIMARY).pendingImeRequestRevision)
+
+        state.navigate(LauncherCommand.DOWN, LauncherSurface.PRIMARY)
+        assertEquals(
+            ApplicationsInteractionTarget.LIST,
+            state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
+        )
+        state.navigate(LauncherCommand.DOWN, LauncherSurface.PRIMARY)
+        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        state.navigate(LauncherCommand.UP, LauncherSurface.PRIMARY)
+        assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+    }
+
+    @Test
+    fun applicationHomeNormalizesOnlyTargetLandingEvenWhenMovingThere() {
+        val state = activeSecondaryState()
+        state.showApps(listOf(testApp("Alpha"), testApp("Beta")))
+        state.setSpace(LauncherSurface.SECONDARY, SpaceId.SETTINGS)
+        state.updateApplicationsQuery(LauncherSurface.SECONDARY, "beta")
+        state.touchSearch(LauncherSurface.SECONDARY)
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "alpha")
+
+        state.handleHome(LauncherSurface.SECONDARY)
+
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.SECONDARY))
+        assertEquals("", state.applicationsState(LauncherSurface.SECONDARY).query)
+        assertEquals(
+            ApplicationsInteractionTarget.LIST,
+            state.applicationsState(LauncherSurface.SECONDARY).interactionTarget
+        )
+        assertEquals(null, state.applicationsState(LauncherSurface.SECONDARY).pendingImeRequestRevision)
+        assertEquals("alpha", state.applicationsState(LauncherSurface.PRIMARY).query)
+    }
+
+    @Test
+    fun applicationsBackUnwindsSearchThenQueryBeforeFallbackCanExit() {
+        val state = LauncherState(
+            primaryConfigurationInput = SpaceConfigurationInput(
+                orderedSpaceIds = listOf("applications"),
+                anchorSpaceId = "applications"
+            )
+        )
+        state.showApps(listOf(testApp("Alpha"), testApp("Beta")))
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "beta")
+        state.touchSearch(LauncherSurface.PRIMARY)
+
+        val searchBack = state.handleBack(
+            BackOrigin.ANDROID_SYSTEM,
+            LauncherSurface.PRIMARY,
+            LauncherHostRole.PRIMARY_APP_FALLBACK
+        )
+        assertEquals(BackOutcome.LOCAL_UNWIND, searchBack.outcome)
+        assertEquals("beta", state.applicationsState(LauncherSurface.PRIMARY).query)
+        assertEquals(
+            ApplicationsInteractionTarget.LIST,
+            state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
+        )
+
+        val queryBack = state.handleBack(
+            BackOrigin.ANDROID_SYSTEM,
+            LauncherSurface.PRIMARY,
+            LauncherHostRole.PRIMARY_APP_FALLBACK
+        )
+        assertEquals(BackOutcome.LOCAL_UNWIND, queryBack.outcome)
+        assertEquals("", state.applicationsState(LauncherSurface.PRIMARY).query)
+
+        assertEquals(
+            BackOutcome.EXIT_HOST,
+            state.handleBack(
+                BackOrigin.ANDROID_SYSTEM,
+                LauncherSurface.PRIMARY,
+                LauncherHostRole.PRIMARY_APP_FALLBACK
+            ).outcome
+        )
+    }
+
+    @Test
+    fun touchUsesStableIdentityAndRejectsIneligibleSecondaryWithoutMutation() {
+        val state = activeSecondaryState()
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.showApps(listOf(alpha, beta))
+
+        assertTrue(state.touchSelect(LauncherSurface.SECONDARY, beta.componentKey))
+        assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
+        assertEquals(beta.componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
+        val before = state.applicationsState(LauncherSurface.SECONDARY)
+        assertFalse(state.touchSelect(LauncherSurface.SECONDARY, alpha.componentKey))
+        assertFalse(state.touchSearch(LauncherSurface.SECONDARY))
+        assertEquals(before, state.applicationsState(LauncherSurface.SECONDARY))
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+    }
+
+    @Test
+    fun confirmInSearchRequestsImeWithoutHostEffect() {
+        val state = LauncherState()
+        state.showApps(listOf(testApp("Alpha")))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.navigate(LauncherCommand.UP, LauncherSurface.PRIMARY)
+        val before = state.applicationsState(LauncherSurface.PRIMARY).imeRequestRevision
+
+        assertEquals(
+            ApplicationsConfirmResult.IME_REQUESTED,
+            state.confirmApplications(LauncherSurface.PRIMARY)
+        )
+        assertEquals(
+            before + 1,
+            state.applicationsState(LauncherSurface.PRIMARY).imeRequestRevision
+        )
+    }
+
+    @Test
+    fun shoulderNavigationPreservesQueryButCannotReplayImeRequest() {
+        val state = LauncherState()
+        state.showApps(listOf(testApp("Alpha"), testApp("Beta")))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "beta")
+        state.touchSearch(LauncherSurface.PRIMARY)
+        assertTrue(state.applicationsState(LauncherSurface.PRIMARY).pendingImeRequestRevision != null)
+
+        state.navigate(LauncherCommand.PREVIOUS_SPACE, LauncherSurface.PRIMARY)
+        state.navigate(LauncherCommand.NEXT_SPACE, LauncherSurface.PRIMARY)
+
+        assertEquals("beta", state.applicationsState(LauncherSurface.PRIMARY).query)
+        assertEquals(
+            ApplicationsInteractionTarget.SEARCH,
+            state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
+        )
+        assertEquals(null, state.applicationsState(LauncherSurface.PRIMARY).pendingImeRequestRevision)
+    }
 }
 
 private fun activeSecondaryState(diagnosticsAvailable: Boolean = false): LauncherState =
@@ -699,7 +862,8 @@ private fun testApp(name: String) = LauncherApp(
     label = name,
     component = unsafe.allocateInstance(ComponentName::class.java) as ComponentName,
     user = testUser,
-    componentKey = "test.pkg.$name/test.$name"
+    componentKey = "test.pkg.$name/test.$name",
+    packageName = "test.pkg.$name"
 )
 
 private fun LauncherState.updateDisplays(
