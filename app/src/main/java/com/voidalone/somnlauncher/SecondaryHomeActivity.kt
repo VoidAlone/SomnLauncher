@@ -58,6 +58,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
             SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
                 LauncherScreen(
                     state = state,
+                    applicationIconLoader = session.applicationIconLoader,
                     surface = LauncherSurface.SECONDARY,
                     onSelectApplication = {
                         state.touchSelect(LauncherSurface.SECONDARY, it)

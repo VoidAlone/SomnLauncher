@@ -2,6 +2,7 @@ package com.voidalone.somnlauncher
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Parcel
 import android.os.UserHandle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,18 @@ data class LauncherApp(
     override val componentKey: String = component.flattenToString(),
     override val packageName: String = component.packageName
 ) : ApplicationProjectionItem
+
+/** Public Parcelable data provides the exact user identifier without relying on hidden APIs. */
+internal fun exactUserIdentifier(user: UserHandle): Int {
+    val parcel = Parcel.obtain()
+    return try {
+        user.writeToParcel(parcel, 0)
+        parcel.setDataPosition(0)
+        parcel.readInt()
+    } finally {
+        parcel.recycle()
+    }
+}
 
 enum class LauncherSurface { PRIMARY, SECONDARY }
 

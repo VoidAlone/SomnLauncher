@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 @Composable
 fun LauncherScreen(
     state: LauncherState,
+    applicationIconLoader: ApplicationIconLoader,
     surface: LauncherSurface,
     onSelectApplication: (String) -> Unit,
     onSelectAndActivateSetting: (Int) -> Unit,
@@ -26,6 +27,7 @@ fun LauncherScreen(
             SpaceId.AMBIENT -> AmbientPage()
             SpaceId.APPLICATIONS -> ApplicationsPage(
                 state,
+                applicationIconLoader,
                 surface,
                 onSelectApplication,
                 onActivate,

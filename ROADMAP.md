@@ -184,7 +184,7 @@ Important requirements:
 - [x] Implement initial narrow, wide, and short-wide Compose layouts without a fixed-width application side pane.
 - [ ] Introduce a Compose `SomnTheme`/semantic design-system access layer as multiple selectable themes become real; do not mix theme with shell-layout or navigation policy.
 - [x] Compare content bounds and visible application rows before and after the spatial-shell chrome reduction; Thor Secondary Applications increased from about four full rows to seven plus part of an eighth.
-- [ ] Add application icons with asynchronous loading and a small cache.
+- [x] Add normalized application icons with asynchronous exact-activity loading, in-flight coalescing, package-local invalidation, and a bounded process cache.
 - [ ] Keep animation restrained and tied to navigation or state changes.
 - [ ] Test touch targets without turning the interface into oversized Material card soup.
 
@@ -196,7 +196,7 @@ Important requirements:
 - [ ] Favorites and user-defined ordering.
 - [ ] Sorting and practical grouping.
 - [x] Listen for current-user package install, removal, change, availability, and label/enablement refresh signals.
-- [ ] Handle multiple launcher activities from one package clearly.
+- [x] Keep multiple launcher activities distinct by component identity and expose concise component details/disambiguation in Applications presentation.
 - [ ] Consider work profiles and additional users after current-user behavior is stable.
 
 #### Ambient and spatial shell
@@ -269,6 +269,16 @@ Important requirements:
 - Should each logical surface restore its last current space after process death, or always begin at its configured anchor?
 - How should an Ambient presentation respond to input without becoming a hidden extra navigation layer?
 - Which space owns shell-wide search, and should search appear as a space, overlay, or both?
+
+## Design icebox observations
+
+These are deliberately undecided observations to revisit when their surrounding behavior is stable. They are not requirements for the current Applications pass.
+
+- Make corner shape a semantic theme token so later themes can choose square or rounded panels, rows, fields, buttons, and focus treatments without scattered component-specific shapes.
+- Explore replacing the large `PRIMARY`/`SECONDARY` navigator segment with a compact surface-target pill or lamp. It should illuminate only for the logically focused surface and eventually use a selectable semantic color without weakening touch targeting or input clarity.
+- Reconsider whether the Applications selection pane must remain persistent. It could later become contextual/summonable, show a larger application icon or other permissible app-provided artwork, or make room for special selection behavior. Automatic app screenshots are not assumed: normal public launcher APIs expose icons and metadata, not general Play-style screenshots or privileged recents snapshots.
+- Treat orientation as surface-local hardware behavior. Thor's Primary panel rotates while the Secondary panel remains fixed, so responsive layouts and state restoration must not assume both surfaces share an orientation or rotate together.
+- Explore visually merging the surface-target indicator with Ambient so a sparse Home does not reserve a large empty content region. Keep logical surface focus and current-space identity separate in the state model even if one presentation communicates both.
 
 ## Recommended immediate implementation
 

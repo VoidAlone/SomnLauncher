@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
             SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
                 LauncherScreen(
                     state = state,
+                    applicationIconLoader = session.applicationIconLoader,
                     surface = LauncherSurface.PRIMARY,
                     onSelectApplication = { state.touchSelect(LauncherSurface.PRIMARY, it) },
                     onSelectAndActivateSetting = {
@@ -188,6 +189,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                 host = this,
                 targetDisplay = target,
                 state = state,
+                applicationIconLoader = session.applicationIconLoader,
                 commandSink = {
                     session.handleCommand(
                         this,
@@ -275,6 +277,7 @@ private class LauncherPresentation(
     private val host: ComponentActivity,
     private val targetDisplay: Display,
     private val state: LauncherState,
+    private val applicationIconLoader: ApplicationIconLoader,
     private val commandSink: (LauncherCommand) -> Unit,
     private val inputSink: (SemanticInputResult) -> Boolean,
     private val selectApplication: (String) -> Unit,
@@ -308,6 +311,7 @@ private class LauncherPresentation(
                 SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
                     LauncherScreen(
                         state = state,
+                        applicationIconLoader = applicationIconLoader,
                         surface = LauncherSurface.SECONDARY,
                         onSelectApplication = selectApplication,
                         onSelectAndActivateSetting = selectAndActivateSetting,

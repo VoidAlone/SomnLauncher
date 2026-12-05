@@ -73,6 +73,11 @@ internal object SomnDensityTokens {
     val ListHeaderVertical = SomnSpacing.Compact
 }
 
+internal object SomnApplicationRowTokens {
+    fun iconSize(compact: Boolean) = applicationRowGeometry(compact).iconSizeDp.dp
+    fun minimumHeight(compact: Boolean) = applicationRowGeometry(compact).minimumHeightDp.dp
+}
+
 internal object SomnBorderTokens {
     val StandardWidth = 1.dp
     val NoWidth = 0.dp

@@ -31,6 +31,7 @@ class LauncherSession(private val application: Application) {
     )
     val displayManager: DisplayManager = application.getSystemService(DisplayManager::class.java)
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
+    val applicationIconLoader = ApplicationIconLoader(launcherApps)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val catalogAuthority = CatalogRefreshAuthority()
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,19 +52,41 @@ class LauncherSession(private val application: Application) {
 
     private val packageCallback = object : LauncherApps.Callback() {
         override fun onPackageAdded(packageName: String, user: UserHandle) =
-            scheduleCatalogRefresh("package_added:$packageName", user)
+            handlePackageCallback(listOf(packageName), user, "package_added:$packageName")
 
         override fun onPackageRemoved(packageName: String, user: UserHandle) =
-            scheduleCatalogRefresh("package_removed:$packageName", user)
+            handlePackageCallback(listOf(packageName), user, "package_removed:$packageName")
 
         override fun onPackageChanged(packageName: String, user: UserHandle) =
-            scheduleCatalogRefresh("package_changed:$packageName", user)
+            handlePackageCallback(listOf(packageName), user, "package_changed:$packageName")
 
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            scheduleCatalogRefresh("packages_available:${packageNames.size}:replacing=$replacing", user)
+            handlePackageCallback(
+                packageNames.asList(),
+                user,
+                "packages_available:${packageNames.size}:replacing=$replacing"
+            )
 
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            scheduleCatalogRefresh("packages_unavailable:${packageNames.size}:replacing=$replacing", user)
+            handlePackageCallback(
+                packageNames.asList(),
+                user,
+                "packages_unavailable:${packageNames.size}:replacing=$replacing"
+            )
+
+        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) =
+            handlePackageCallback(
+                packageNames.asList(),
+                user,
+                "packages_suspended:${packageNames.size}"
+            )
+
+        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) =
+            handlePackageCallback(
+                packageNames.asList(),
+                user,
+                "packages_unsuspended:${packageNames.size}"
+            )
     }
 
     init {
@@ -124,9 +147,13 @@ class LauncherSession(private val application: Application) {
         }
         if (!completion.publish) return
 
+        // Release package-local icon loads after any terminal refresh attempt. A failed
+        // discovery must not strand placeholders or suppress later callbacks forever.
+        applicationIconLoader.acknowledgeCatalogRefresh()
         result.onSuccess { apps ->
             mainHandler.removeCallbacks(automaticRetryRunnable)
             automaticRetryAvailable = true
+            applicationIconLoader.pruneToCatalog(apps)
             state.showApps(apps)
             Log.i(
                 LAUNCHER_TAG,
@@ -163,6 +190,19 @@ class LauncherSession(private val application: Application) {
         }
         mainHandler.removeCallbacks(catalogRefreshRunnable)
         mainHandler.postDelayed(catalogRefreshRunnable, 250L)
+    }
+
+    private fun handlePackageCallback(
+        packageNames: Collection<String>,
+        user: UserHandle,
+        reason: String
+    ) {
+        if (user != Process.myUserHandle()) {
+            Log.i(LAUNCHER_TAG, "event=catalog_refresh_ignored reason=$reason user=$user")
+            return
+        }
+        applicationIconLoader.invalidatePackages(packageNames, user)
+        scheduleCatalogRefresh(reason, user)
     }
 
     fun isSomnDefaultHome(): Boolean {
