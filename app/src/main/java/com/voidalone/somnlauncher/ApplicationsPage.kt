@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,29 +22,41 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ApplicationsPage(
     state: LauncherState,
     applicationIconLoader: ApplicationIconLoader,
+    viewportRegistry: ApplicationsViewportRegistry,
+    viewportOwner: ApplicationsViewportOwner,
+    listState: LazyListState,
+    viewportEnabled: Boolean,
+    viewportEnvironmentIdentity: Any,
+    viewportTouchActive: Boolean,
+    viewportTouchEpoch: Long,
     surface: LauncherSurface,
     onSelect: (String) -> Unit,
     onActivate: () -> Unit,
@@ -56,10 +69,17 @@ internal fun ApplicationsPage(
 ) {
     val applications = state.applicationsState(surface)
     val projectedApps = state.projectedApps(surface)
-    val listState = rememberLazyListState()
+    val configuration = LocalConfiguration.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val showSidePane = maxWidth >= SomnDensityTokens.WideBreakpoint
         val compact = maxHeight < SomnDensityTokens.CompactHeightBreakpoint
+        val layoutIdentity = listOf(
+            maxWidth,
+            maxHeight,
+            configuration.orientation,
+            configuration.densityDpi,
+            configuration.fontScale
+        )
         val list: @Composable (Modifier) -> Unit = { modifier ->
             ApplicationList(
                 state = state,
@@ -69,6 +89,14 @@ internal fun ApplicationsPage(
                 compact = compact,
                 modifier = modifier,
                 listState = listState,
+                surface = surface,
+                viewportRegistry = viewportRegistry,
+                viewportOwner = viewportOwner,
+                viewportEnabled = viewportEnabled,
+                viewportEnvironmentIdentity = viewportEnvironmentIdentity,
+                viewportTouchActive = viewportTouchActive,
+                viewportTouchEpoch = viewportTouchEpoch,
+                layoutIdentity = layoutIdentity,
                 onSelect = onSelect,
                 onRetryDiscovery = onRetryDiscovery,
                 onQueryChange = onQueryChange,
@@ -112,6 +140,14 @@ private fun ApplicationList(
     compact: Boolean,
     modifier: Modifier,
     listState: LazyListState,
+    surface: LauncherSurface,
+    viewportRegistry: ApplicationsViewportRegistry,
+    viewportOwner: ApplicationsViewportOwner,
+    viewportEnabled: Boolean,
+    viewportEnvironmentIdentity: Any,
+    viewportTouchActive: Boolean,
+    viewportTouchEpoch: Long,
+    layoutIdentity: Any,
     onSelect: (String) -> Unit,
     onRetryDiscovery: () -> Unit,
     onQueryChange: (String) -> Unit,
@@ -119,11 +155,145 @@ private fun ApplicationList(
     onConsumeImeRequest: (Long) -> Unit,
     onTextInputActiveChanged: (Boolean) -> Unit
 ) {
-    val selectedIndex = projectedApps.indexOfFirst {
-        it.componentKey == applications.selectedComponentKey
+    val projectionIdentity = ApplicationsProjectionIdentity.of(
+        projectedApps.map(LauncherApp::componentKey)
+    )
+    val selectedComponentKey = applications.selectedComponentKey
+    val measurementIdentity = ApplicationsViewportMeasurementIdentity(
+        query = applications.query,
+        catalog = state.apps
+    )
+    val measurementGeneration = remember(
+        projectionIdentity,
+        measurementIdentity,
+        layoutIdentity,
+        viewportEnabled,
+        viewportEnvironmentIdentity
+    ) {
+        ApplicationsViewportGeneration.next()
     }
-    LaunchedEffect(applications.selectedComponentKey, selectedIndex, projectedApps.size) {
-        if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
+    var layoutEvidence by remember(measurementGeneration) {
+        mutableStateOf<ApplicationsListLayoutEvidence?>(null)
+    }
+    var acknowledgedTouchEpoch by remember(viewportOwner, surface) {
+        mutableStateOf(viewportTouchEpoch)
+    }
+    DisposableEffect(
+        measurementGeneration,
+        viewportEnabled,
+        viewportRegistry,
+        viewportOwner,
+        surface
+    ) {
+        if (viewportEnabled) {
+            viewportRegistry.activate(
+                surface,
+                viewportOwner,
+                measurementGeneration
+            )
+        } else {
+            viewportRegistry.deactivate(surface, viewportOwner)
+        }
+        onDispose {
+            if (viewportEnabled) {
+                viewportRegistry.deactivate(
+                    surface,
+                    viewportOwner,
+                    measurementGeneration
+                )
+            }
+        }
+    }
+    LaunchedEffect(
+        measurementGeneration,
+        viewportEnabled,
+        viewportTouchEpoch,
+        viewportRegistry,
+        viewportOwner,
+        surface,
+        listState
+    ) {
+        if (!viewportEnabled) {
+            viewportRegistry.invalidate(surface, viewportOwner, measurementGeneration)
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            ApplicationsPublicationSnapshot(
+                viewport = listState.applicationsViewportSnapshot(),
+                layoutEvidence = layoutEvidence,
+                touchActive = viewportTouchActive
+            )
+        }.collect { snapshot ->
+            val observation = snapshot.currentObservation(
+                projectionIdentity,
+                measurementGeneration
+            )
+            viewportRegistry.publish(
+                surface,
+                viewportOwner,
+                observation,
+                measurementGeneration
+            )
+        }
+    }
+    val revealTrigger = ApplicationsRevealTrigger(
+        selectedComponentKey = selectedComponentKey,
+        projectionIdentity = projectionIdentity,
+        layoutIdentity = layoutIdentity to layoutEvidence?.placement
+    )
+    LaunchedEffect(
+        revealTrigger,
+        measurementGeneration,
+        viewportTouchEpoch,
+        viewportEnabled,
+        surface,
+        listState
+    ) {
+        if (acknowledgedTouchEpoch != viewportTouchEpoch) {
+            acknowledgedTouchEpoch = viewportTouchEpoch
+            return@LaunchedEffect
+        }
+        if (!viewportEnabled || viewportTouchActive) return@LaunchedEffect
+        val observation = snapshotFlow {
+            ApplicationsPublicationSnapshot(
+                viewport = listState.applicationsViewportSnapshot(),
+                layoutEvidence = layoutEvidence,
+                touchActive = viewportTouchActive
+            ).currentObservation(projectionIdentity, measurementGeneration)
+        }.first { it != null } ?: return@LaunchedEffect
+        if (!selectionStillMatches(
+                state,
+                surface,
+                selectedComponentKey,
+                projectionIdentity
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        when (
+            val reveal = applicationsSelectionReveal(
+                projectionIdentity,
+                observation,
+                selectedComponentKey
+            )
+        ) {
+            ApplicationsSelectionReveal.None -> Unit
+            is ApplicationsSelectionReveal.ScrollBy ->
+                listState.scrollBy(reveal.pixels.toFloat())
+            is ApplicationsSelectionReveal.ScrollToItem ->
+                listState.scrollToItem(reveal.index)
+            is ApplicationsSelectionReveal.AlignStart ->
+                listState.scrollToItem(reveal.index, 0)
+        }
+        if (!selectionStillMatches(
+                state,
+                surface,
+                selectedComponentKey,
+                projectionIdentity
+            )
+        ) {
+            return@LaunchedEffect
+        }
     }
     Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
         ApplicationSearch(
@@ -181,12 +351,23 @@ private fun ApplicationList(
                 MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", SomnColors.MutedText)
             projectedApps.isEmpty() ->
                 MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", SomnColors.MutedText)
-            else ->
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    items(
-                        projectedApps,
-                        key = LauncherApp::componentKey
-                    ) { app ->
+            else -> key(measurementGeneration) {
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coordinates ->
+                            val position = coordinates.positionInRoot()
+                            layoutEvidence = ApplicationsListLayoutEvidence(
+                                generation = measurementGeneration,
+                                width = coordinates.size.width,
+                                height = coordinates.size.height,
+                                x = position.x,
+                                y = position.y
+                            )
+                        },
+                    state = listState
+                ) {
+                    items(projectedApps, key = LauncherApp::componentKey) { app ->
                         val catalogIndex = state.apps.indexOfFirst {
                             it.componentKey == app.componentKey
                         }.coerceAtLeast(0)
@@ -210,9 +391,111 @@ private fun ApplicationList(
                         )
                     }
                 }
+            }
         }
     }
 }
+
+private data class ApplicationsViewportSnapshot(
+    val viewportStartOffset: Int,
+    val viewportEndOffset: Int,
+    val totalItemsCount: Int,
+    val visibleRows: List<RawApplicationsVisibleRow>,
+    val isScrollInProgress: Boolean
+)
+
+private data class ApplicationsPublicationSnapshot(
+    val viewport: ApplicationsViewportSnapshot,
+    val layoutEvidence: ApplicationsListLayoutEvidence?,
+    val touchActive: Boolean
+)
+
+private data class ApplicationsListLayoutEvidence(
+    val generation: ApplicationsViewportGeneration,
+    val width: Int,
+    val height: Int,
+    val x: Float,
+    val y: Float
+) {
+    val placement: ApplicationsListPlacement
+        get() = ApplicationsListPlacement(width, height, x, y)
+}
+
+private data class ApplicationsListPlacement(
+    val width: Int,
+    val height: Int,
+    val x: Float,
+    val y: Float
+)
+
+private data class ApplicationsViewportMeasurementIdentity(
+    val query: String,
+    val catalog: List<LauncherApp>
+)
+
+private data class RawApplicationsVisibleRow(
+    val componentKey: String?,
+    val index: Int,
+    val offset: Int,
+    val size: Int
+)
+
+private fun LazyListState.applicationsViewportSnapshot(): ApplicationsViewportSnapshot {
+    val layout = layoutInfo
+    return ApplicationsViewportSnapshot(
+        viewportStartOffset = layout.viewportStartOffset,
+        viewportEndOffset = layout.viewportEndOffset,
+        totalItemsCount = layout.totalItemsCount,
+        visibleRows = layout.visibleItemsInfo.map { item ->
+            RawApplicationsVisibleRow(
+                componentKey = item.key as? String,
+                index = item.index,
+                offset = item.offset,
+                size = item.size
+            )
+        },
+        isScrollInProgress = isScrollInProgress
+    )
+}
+
+private fun ApplicationsPublicationSnapshot.currentObservation(
+    projectionIdentity: ApplicationsProjectionIdentity,
+    generation: ApplicationsViewportGeneration
+): ApplicationsViewportObservation? {
+    val evidence = layoutEvidence ?: return null
+    val rows = viewport.visibleRows.mapNotNull { row ->
+        row.componentKey?.let {
+            ApplicationsVisibleRow(it, row.index, row.offset, row.size)
+        }
+    }
+    if (rows.size != viewport.visibleRows.size) return null
+    return applicationsCurrentViewportObservation(
+        expectedProjection = projectionIdentity,
+        generation = generation,
+        layoutEvidence = ApplicationsViewportLayoutEvidence(
+            generation = evidence.generation,
+            width = evidence.width,
+            height = evidence.height
+        ),
+        viewportStartOffset = viewport.viewportStartOffset,
+        viewportEndOffset = viewport.viewportEndOffset,
+        totalItemsCount = viewport.totalItemsCount,
+        visibleRows = rows,
+        isScrollInProgress = viewport.isScrollInProgress,
+        isTouchActive = touchActive
+    )
+}
+
+private fun selectionStillMatches(
+    state: LauncherState,
+    surface: LauncherSurface,
+    selectedComponentKey: String?,
+    projectionIdentity: ApplicationsProjectionIdentity
+): Boolean =
+    state.applicationsState(surface).selectedComponentKey == selectedComponentKey &&
+        ApplicationsProjectionIdentity.of(
+            state.projectedApps(surface).map(LauncherApp::componentKey)
+        ) == projectionIdentity
 
 @Composable
 private fun ApplicationRow(

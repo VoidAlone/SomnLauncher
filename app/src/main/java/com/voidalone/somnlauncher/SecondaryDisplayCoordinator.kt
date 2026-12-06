@@ -179,7 +179,8 @@ fun shouldClearPresentation(current: Any?, dismissed: Any?): Boolean = current =
 class SecondaryDisplayCoordinator(
     private val application: Application,
     private val displayManager: DisplayManager,
-    private val state: LauncherState
+    private val state: LauncherState,
+    private val invalidateApplicationsViewport: () -> Unit = {}
 ) : DisplayManager.DisplayListener {
     private val identity = DisplayDeviceIdentity(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
     private val recognizedAynThor = isRecognizedAynThor(identity)
@@ -236,6 +237,7 @@ class SecondaryDisplayCoordinator(
         if (previous.candidateDisplayId != summary.candidateDisplayId ||
             previous.candidatePowerState != summary.candidatePowerState
         ) {
+            invalidateApplicationsViewport()
             val transition = SecondaryTopologyTransition(previous, summary, reason)
             listeners.values.toList().forEach { it(transition) }
             Log.i(

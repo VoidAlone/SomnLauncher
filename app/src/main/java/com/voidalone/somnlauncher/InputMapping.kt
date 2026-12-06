@@ -166,6 +166,7 @@ class SemanticInputMapper(
     private var lastControl: InputControl? = null
     private var lastEventTime = Long.MIN_VALUE
     private var lastDeviceId = UNKNOWN_INPUT_DEVICE_ID
+    private val pressedControls = mutableSetOf<Pair<Int, InputControl>>()
 
     fun process(event: KeyEvent, textInputActive: Boolean = false): SemanticInputResult =
         process(AndroidKeyNormalizer.normalize(event), textInputActive)
@@ -180,13 +181,21 @@ class SemanticInputMapper(
         }
         val command = bindings.command(input.control)
             ?: return SemanticInputResult(null, consume = false, control = input.control)
+        val pressedControl = input.deviceId to input.control
+        val directional = command == LauncherCommand.UP ||
+            command == LauncherCommand.DOWN ||
+            command == LauncherCommand.LEFT ||
+            command == LauncherCommand.RIGHT
         if (input.phase == InputPhase.UP) {
+            val observedDown = pressedControls.remove(pressedControl)
+            if (!observedDown && directional) {
+                return SemanticInputResult(command, consume = true, control = input.control)
+            }
             return SemanticInputResult(null, consume = true, control = input.control)
         }
+        pressedControls += pressedControl
 
-        val repeatable = command == LauncherCommand.UP || command == LauncherCommand.DOWN ||
-            command == LauncherCommand.LEFT || command == LauncherCommand.RIGHT
-        if (!repeatable && input.repeatCount > 0) {
+        if (!directional && input.repeatCount > 0) {
             return SemanticInputResult(null, consume = true, control = input.control)
         }
 

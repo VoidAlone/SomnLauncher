@@ -1,11 +1,18 @@
 package com.voidalone.somnlauncher
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 
 @Composable
 fun LauncherScreen(
     state: LauncherState,
     applicationIconLoader: ApplicationIconLoader,
+    applicationsViewportRegistry: ApplicationsViewportRegistry,
+    applicationsViewportOwner: ApplicationsViewportOwner,
+    applicationsViewportHostActive: Boolean,
+    applicationsViewportHostEpoch: Long,
+    applicationsViewportTouchActive: Boolean,
+    applicationsViewportTouchEpoch: Long,
     surface: LauncherSurface,
     onSelectApplication: (String) -> Unit,
     onSelectAndActivateSetting: (Int) -> Unit,
@@ -18,6 +25,7 @@ fun LauncherScreen(
     onConsumeImeRequest: (Long) -> Unit,
     onTextInputActiveChanged: (Boolean) -> Unit
 ) {
+    val applicationsListState = rememberLazyListState()
     LauncherShell(
         state = state,
         surface = surface,
@@ -28,6 +36,18 @@ fun LauncherScreen(
             SpaceId.APPLICATIONS -> ApplicationsPage(
                 state,
                 applicationIconLoader,
+                applicationsViewportRegistry,
+                applicationsViewportOwner,
+                applicationsListState,
+                applicationsViewportHostActive &&
+                    (surface == LauncherSurface.PRIMARY || state.secondaryInteractive),
+                if (surface == LauncherSurface.SECONDARY) {
+                    applicationsViewportHostEpoch to state.secondaryTopologyRevision
+                } else {
+                    applicationsViewportHostEpoch
+                },
+                applicationsViewportTouchActive,
+                applicationsViewportTouchEpoch,
                 surface,
                 onSelectApplication,
                 onActivate,

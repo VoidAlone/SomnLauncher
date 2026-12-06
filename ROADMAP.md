@@ -193,6 +193,7 @@ Important requirements:
 #### Applications
 
 - [x] Search and filtering with independent per-surface queries, stable component-identity selection, and controller/touch/native-editor behavior.
+- [x] Derive application page movement independently from each real visible viewport, with touch/fling gating and stale-host/layout fencing.
 - [ ] Favorites and user-defined ordering.
 - [ ] Sorting and practical grouping.
 - [x] Listen for current-user package install, removal, change, availability, and label/enablement refresh signals.
@@ -288,8 +289,8 @@ The next implementation pass is Applications fundamentals as defined in [UI_REWO
 2. Add the compact persistent search presentation and deterministic controller, keyboard, touch, Home, and Back behavior.
 3. Validate native editor focus, IME ownership, resize behavior, and text delivery independently on both Thor displays.
 4. Add normalized application icons with asynchronous loading, in-flight coalescing, package invalidation, and a small bounded cache after search geometry is settled.
-5. Replace fixed application page steps with movement derived from each real visible viewport.
-6. Validate both native Home surfaces, logical focus, controller/keyboard/touch parity, OFF→ON restoration, and viewport retention before adding inspector/context/favorites behavior.
+5. [Complete] Replace fixed application page steps with movement derived from each real visible viewport.
+6. [Complete] Validate both native Home surfaces, logical focus, controller/keyboard/touch parity, OFF→ON fencing, and viewport retention before adding inspector/context/favorites behavior.
 7. Add persisted order/anchor editing later through the existing DataStore and Settings path.
 
 Context menus, companion projection, Files/Games implementations, new bindings, and speculative plugin or Gradle-module architecture remain outside this pass.

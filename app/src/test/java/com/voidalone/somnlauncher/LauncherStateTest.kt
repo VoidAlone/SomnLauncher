@@ -840,7 +840,153 @@ class LauncherStateTest {
         )
         assertEquals(null, state.applicationsState(LauncherSurface.PRIMARY).pendingImeRequestRevision)
     }
+
+    @Test
+    fun logicalFocusPagingUsesIndependentSurfaceViewportCapacities() {
+        val state = activeSecondaryState()
+        val apps = List(12) { testApp("App$it") }
+        state.showApps(apps)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        val registry = ApplicationsViewportRegistry()
+        val primaryOwner = registry.registerOwner(LauncherSurface.PRIMARY)
+        val secondaryOwner = registry.registerOwner(LauncherSurface.SECONDARY)
+        val identity = ApplicationsProjectionIdentity.of(apps.map(LauncherApp::componentKey))
+        registry.activate(LauncherSurface.PRIMARY, primaryOwner)
+        registry.activate(LauncherSurface.SECONDARY, secondaryOwner)
+        registry.publish(
+            LauncherSurface.PRIMARY,
+            primaryOwner,
+            stateViewport(identity, fullyVisibleRows = 2)
+        )
+        registry.publish(
+            LauncherSurface.SECONDARY,
+            secondaryOwner,
+            stateViewport(identity, fullyVisibleRows = 5)
+        )
+
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+
+        assertTrue(state.activate(LauncherSurface.SECONDARY))
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[5].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+    }
+
+    @Test
+    fun validIdlePublicationSurvivesSameOwnerActivationAndDrivesPaging() {
+        val state = LauncherState()
+        val apps = List(6) { testApp("App$it") }
+        state.showApps(apps)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        val identity = ApplicationsProjectionIdentity.of(apps.map(LauncherApp::componentKey))
+        val generation = ApplicationsViewportGeneration.next()
+        val registry = ApplicationsViewportRegistry()
+        val owner = registry.registerOwner(LauncherSurface.PRIMARY)
+        val viewport = stateViewport(identity, 3, generation)
+
+        registry.activate(LauncherSurface.PRIMARY, owner)
+        registry.activate(LauncherSurface.PRIMARY, owner, generation)
+        registry.publish(LauncherSurface.PRIMARY, owner, viewport, generation)
+        registry.activate(LauncherSurface.PRIMARY, owner)
+
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+
+        registry.invalidate(LauncherSurface.PRIMARY, owner, generation)
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+    }
+
+    @Test
+    fun applicationsPagingHasNoFallbackAndSearchOrNoResultsAreNoOps() {
+        val state = LauncherState()
+        val apps = listOf(testApp("Alpha"), testApp("Beta"), testApp("Gamma"))
+        state.showApps(apps)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+
+        state.navigate(LauncherCommand.RIGHT, LauncherSurface.PRIMARY)
+        assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+
+        val identity = ApplicationsProjectionIdentity.of(apps.map(LauncherApp::componentKey))
+        val viewport = stateViewport(identity, fullyVisibleRows = 2)
+        state.navigate(LauncherCommand.UP, LauncherSurface.PRIMARY)
+        state.navigate(LauncherCommand.RIGHT, LauncherSurface.PRIMARY, viewport)
+        assertEquals(
+            ApplicationsInteractionTarget.SEARCH,
+            state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
+        )
+        assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "missing")
+        state.navigate(LauncherCommand.DOWN, LauncherSurface.PRIMARY)
+        state.navigate(LauncherCommand.RIGHT, LauncherSurface.PRIMARY, viewport)
+        assertEquals(null, state.selectedApp(LauncherSurface.PRIMARY))
+    }
+
+    @Test
+    fun applicationsPagingResolvesFilteredTargetByStableIdentity() {
+        val state = LauncherState()
+        val apps = listOf(
+            testApp("Alpha"),
+            testApp("Beta"),
+            testApp("Betamax"),
+            testApp("Gamma")
+        )
+        state.showApps(apps)
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(LauncherSurface.PRIMARY, "beta")
+        val filtered = state.projectedApps(LauncherSurface.PRIMARY)
+        val identity = ApplicationsProjectionIdentity.of(filtered.map(LauncherApp::componentKey))
+
+        state.navigate(
+            LauncherCommand.RIGHT,
+            LauncherSurface.PRIMARY,
+            stateViewport(identity, fullyVisibleRows = 2)
+        )
+
+        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+    }
+
+    @Test
+    fun secondaryTopologyRevisionFencesOffOnEvenWhenFinalTopologyMatches() {
+        val state = LauncherState()
+
+        state.updateDisplays(4, SecondaryDisplayPowerState.ON)
+        val beforeOff = state.secondaryTopologyRevision
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
+        state.updateDisplays(4, SecondaryDisplayPowerState.ON)
+
+        assertEquals(beforeOff + 2, state.secondaryTopologyRevision)
+        assertEquals(SecondaryDisplayPowerState.ON, state.secondaryDisplayPowerState)
+
+        state.updateSecondaryActivity(
+            present = true,
+            role = SecondaryActivityRole.NATIVE_SECONDARY_HOME
+        )
+        assertEquals(beforeOff + 2, state.secondaryTopologyRevision)
+    }
 }
+
+private fun stateViewport(
+    identity: ApplicationsProjectionIdentity,
+    fullyVisibleRows: Int,
+    generation: ApplicationsViewportGeneration = ApplicationsViewportGeneration.INITIAL
+): ApplicationsViewportObservation =
+    checkNotNull(
+        applicationsViewportObservation(
+            expectedProjection = identity,
+            viewportStartOffset = 0,
+            viewportEndOffset = fullyVisibleRows * 10,
+            totalItemsCount = identity.size,
+            visibleRows = List(fullyVisibleRows.coerceAtMost(identity.size)) { index ->
+                ApplicationsVisibleRow(identity.componentKeys[index], index, index * 10, 10)
+            },
+            isScrollInProgress = false,
+            generation = generation
+        )
+    )
 
 private fun activeSecondaryState(diagnosticsAvailable: Boolean = false): LauncherState =
     LauncherState(diagnosticsAvailable).apply {

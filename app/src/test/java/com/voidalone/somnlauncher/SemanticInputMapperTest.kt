@@ -42,6 +42,31 @@ class SemanticInputMapperTest {
     }
 
     @Test
+    fun orphanDirectionalUpRecoversTouchModeSwallowedDownWithoutDoublingNormalPress() {
+        val mapper = SemanticInputMapper()
+
+        val orphanUp = mapper.process(
+            input(InputControl.DPAD_RIGHT, phase = InputPhase.UP, time = 100)
+        )
+        assertEquals(LauncherCommand.RIGHT, orphanUp.command)
+        assertTrue(orphanUp.consume)
+
+        val down = mapper.process(input(InputControl.DPAD_RIGHT, time = 200))
+        val matchingUp = mapper.process(
+            input(InputControl.DPAD_RIGHT, phase = InputPhase.UP, time = 210)
+        )
+        assertEquals(LauncherCommand.RIGHT, down.command)
+        assertNull(matchingUp.command)
+        assertTrue(matchingUp.consume)
+
+        val orphanConfirmUp = mapper.process(
+            input(InputControl.BUTTON_A, phase = InputPhase.UP, time = 300)
+        )
+        assertNull(orphanConfirmUp.command)
+        assertTrue(orphanConfirmUp.consume)
+    }
+
+    @Test
     fun sameDeviceThorConfirmAndBackAliasesAreSuppressedInsideWindow() {
         val mapper = SemanticInputMapper()
 

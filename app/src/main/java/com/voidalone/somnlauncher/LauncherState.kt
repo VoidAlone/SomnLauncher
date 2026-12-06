@@ -197,6 +197,8 @@ class LauncherState(
         private set
     var secondaryTopology by mutableStateOf(SecondaryTopologySummary())
         private set
+    var secondaryTopologyRevision by mutableStateOf(0L)
+        private set
     var backdropSettings by mutableStateOf(BackdropSettings())
         private set
 
@@ -263,6 +265,11 @@ class LauncherState(
     }
 
     fun consumeSecondarySummary(summary: SecondaryTopologySummary) {
+        if (secondaryTopology.candidateDisplayId != summary.candidateDisplayId ||
+            secondaryTopology.candidatePowerState != summary.candidatePowerState
+        ) {
+            secondaryTopologyRevision += 1
+        }
         secondaryTopology = summary
         if (!secondaryDisplayUsable && logicalFocus == LauncherSurface.SECONDARY) logicalFocus = LauncherSurface.PRIMARY
         enforceSecondaryFocusInvariant()
@@ -479,20 +486,23 @@ class LauncherState(
         )
     }
 
-    fun navigate(command: LauncherCommand, surface: LauncherSurface = logicalFocus) {
+    fun navigate(
+        command: LauncherCommand,
+        surface: LauncherSurface = logicalFocus,
+        applicationsViewport: ApplicationsViewportObservation? = null
+    ) {
         if (command == LauncherCommand.PREVIOUS_SPACE || command == LauncherCommand.NEXT_SPACE) {
             changeSpace(surface, if (command == LauncherCommand.PREVIOUS_SPACE) -1 else 1)
             return
         }
         if (space(surface) == SpaceId.APPLICATIONS) {
-            navigateApplications(command, surface)
+            navigateApplications(command, surface, applicationsViewport)
             return
         }
         val delta = when (command) {
             LauncherCommand.UP -> -1
             LauncherCommand.DOWN -> 1
-            LauncherCommand.LEFT -> if (space(surface) == SpaceId.APPLICATIONS) -8 else return
-            LauncherCommand.RIGHT -> if (space(surface) == SpaceId.APPLICATIONS) 8 else return
+            LauncherCommand.LEFT, LauncherCommand.RIGHT -> return
             else -> return
         }
         select(surface, selection(surface) + delta)
@@ -545,7 +555,11 @@ class LauncherState(
         statusExpiresAtNanos = nextStatusExpiryNanos()
     }
 
-    private fun navigateApplications(command: LauncherCommand, surface: LauncherSurface) {
+    private fun navigateApplications(
+        command: LauncherCommand,
+        surface: LauncherSurface,
+        viewport: ApplicationsViewportObservation?
+    ) {
         val current = surfaceState(surface)
         val applications = current.applications
         val projection = projectedApps(surface)
@@ -574,9 +588,20 @@ class LauncherState(
                 if (applications.interactionTarget != ApplicationsInteractionTarget.LIST ||
                     projection.isEmpty()
                 ) return
-                val delta = if (command == LauncherCommand.LEFT) -8 else 8
-                val safe = (index.coerceAtLeast(0) + delta).coerceIn(projection.indices)
-                applications.select(projection[safe].componentKey, apps)
+                val identity = ApplicationsProjectionIdentity.of(
+                    projection.map(LauncherApp::componentKey)
+                )
+                val target = applicationsPageTarget(
+                    expectedProjection = identity,
+                    observation = viewport,
+                    selectedComponentKey = applications.selectedComponentKey,
+                    direction = if (command == LauncherCommand.LEFT) {
+                        ApplicationsPageDirection.UP
+                    } else {
+                        ApplicationsPageDirection.DOWN
+                    }
+                ) ?: return
+                applications.select(target, apps)
             }
             else -> return
         }

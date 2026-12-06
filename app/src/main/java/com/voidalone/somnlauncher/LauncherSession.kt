@@ -32,6 +32,7 @@ class LauncherSession(private val application: Application) {
     val displayManager: DisplayManager = application.getSystemService(DisplayManager::class.java)
     private val launcherApps: LauncherApps = application.getSystemService(LauncherApps::class.java)
     val applicationIconLoader = ApplicationIconLoader(launcherApps)
+    val applicationsViewportRegistry = ApplicationsViewportRegistry()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val catalogAuthority = CatalogRefreshAuthority()
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -48,7 +49,13 @@ class LauncherSession(private val application: Application) {
     private val automaticRetryRunnable = Runnable {
         requestCatalogLoad("automatic_retry", invalidateActive = true)
     }
-    val secondaryDisplayCoordinator = SecondaryDisplayCoordinator(application, displayManager, state)
+    val secondaryDisplayCoordinator = SecondaryDisplayCoordinator(
+        application,
+        displayManager,
+        state
+    ) {
+        applicationsViewportRegistry.invalidateSurface(LauncherSurface.SECONDARY)
+    }
 
     private val packageCallback = object : LauncherApps.Callback() {
         override fun onPackageAdded(packageName: String, user: UserHandle) =
@@ -219,7 +226,8 @@ class LauncherSession(private val application: Application) {
     ) {
         when (command) {
             LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT,
-            LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE -> state.navigate(command)
+            LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE ->
+                navigateFromLogicalFocus(state, command, applicationsViewportRegistry)
             LauncherCommand.CONFIRM -> activateSelection(
                 host = host,
                 surface = state.logicalFocus,
@@ -529,6 +537,26 @@ class LauncherSession(private val application: Application) {
         Log.i(LAUNCHER_TAG, "event=diagnostics_requested displayId=${android.view.Display.DEFAULT_DISPLAY} flags=0x${diagnosticsLaunchFlags().toString(16)}")
         return true
     }
+}
+
+internal fun navigateFromLogicalFocus(
+    state: LauncherState,
+    command: LauncherCommand,
+    viewports: ApplicationsViewportRegistry
+) {
+    val targetSurface = state.logicalFocus
+    val viewport = if (
+        (command == LauncherCommand.LEFT || command == LauncherCommand.RIGHT) &&
+        state.space(targetSurface) == SpaceId.APPLICATIONS
+    ) {
+        val identity = ApplicationsProjectionIdentity.of(
+            state.projectedApps(targetSurface).map(LauncherApp::componentKey)
+        )
+        viewports.current(targetSurface, identity)
+    } else {
+        null
+    }
+    state.navigate(command, targetSurface, viewport)
 }
 
 fun isDiagnosticsAvailable(applicationFlags: Int): Boolean =

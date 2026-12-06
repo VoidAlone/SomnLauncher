@@ -1,0 +1,341 @@
+package com.voidalone.somnlauncher
+
+import java.util.concurrent.atomic.AtomicLong
+
+data class ApplicationsViewportGeneration(val value: Long) {
+    companion object {
+        val INITIAL = ApplicationsViewportGeneration(0)
+        private val nextValue = AtomicLong(1)
+
+        fun next(): ApplicationsViewportGeneration =
+            ApplicationsViewportGeneration(nextValue.getAndIncrement())
+    }
+}
+
+class ApplicationsViewportOwner internal constructor(
+    internal val token: Any,
+    internal val lease: Long
+)
+
+/** Exact ordered identity of the Applications projection rendered by a list. */
+class ApplicationsProjectionIdentity private constructor(componentKeys: List<String>) {
+    val componentKeys: List<String> = componentKeys.toList()
+    val size: Int get() = componentKeys.size
+
+    override fun equals(other: Any?): Boolean =
+        other is ApplicationsProjectionIdentity && componentKeys == other.componentKeys
+
+    override fun hashCode(): Int = componentKeys.hashCode()
+
+    override fun toString(): String = "ApplicationsProjectionIdentity($componentKeys)"
+
+    companion object {
+        fun of(componentKeys: List<String>) =
+            ApplicationsProjectionIdentity(componentKeys)
+    }
+}
+
+data class ApplicationsVisibleRow(
+    val componentKey: String,
+    val index: Int,
+    val offset: Int,
+    val size: Int
+)
+
+data class ApplicationsViewportLayoutEvidence(
+    val generation: ApplicationsViewportGeneration,
+    val width: Int,
+    val height: Int
+)
+
+data class ApplicationsViewportObservation(
+    val generation: ApplicationsViewportGeneration,
+    val projectionIdentity: ApplicationsProjectionIdentity,
+    val viewportStartOffset: Int,
+    val viewportEndOffset: Int,
+    val visibleRows: List<ApplicationsVisibleRow>,
+    val isScrollInProgress: Boolean
+) {
+    val viewportExtent: Int get() = viewportEndOffset - viewportStartOffset
+}
+
+fun applicationsViewportObservation(
+    expectedProjection: ApplicationsProjectionIdentity,
+    viewportStartOffset: Int,
+    viewportEndOffset: Int,
+    totalItemsCount: Int,
+    visibleRows: List<ApplicationsVisibleRow>,
+    isScrollInProgress: Boolean,
+    generation: ApplicationsViewportGeneration = ApplicationsViewportGeneration.INITIAL
+): ApplicationsViewportObservation? {
+    if (viewportEndOffset <= viewportStartOffset ||
+        totalItemsCount != expectedProjection.size
+    ) {
+        return null
+    }
+    if (visibleRows.any { row ->
+            row.size <= 0 ||
+                row.index !in expectedProjection.componentKeys.indices ||
+                expectedProjection.componentKeys[row.index] != row.componentKey
+        }
+    ) {
+        return null
+    }
+    return ApplicationsViewportObservation(
+        generation = generation,
+        projectionIdentity = expectedProjection,
+        viewportStartOffset = viewportStartOffset,
+        viewportEndOffset = viewportEndOffset,
+        visibleRows = visibleRows.toList(),
+        isScrollInProgress = isScrollInProgress
+    )
+}
+
+fun applicationsCurrentViewportObservation(
+    expectedProjection: ApplicationsProjectionIdentity,
+    generation: ApplicationsViewportGeneration,
+    layoutEvidence: ApplicationsViewportLayoutEvidence?,
+    viewportStartOffset: Int,
+    viewportEndOffset: Int,
+    totalItemsCount: Int,
+    visibleRows: List<ApplicationsVisibleRow>,
+    isScrollInProgress: Boolean,
+    isTouchActive: Boolean
+): ApplicationsViewportObservation? {
+    val evidence = layoutEvidence ?: return null
+    if (evidence.generation != generation ||
+        evidence.width <= 0 ||
+        evidence.height <= 0 ||
+        viewportEndOffset - viewportStartOffset != evidence.height ||
+        isScrollInProgress ||
+        isTouchActive
+    ) {
+        return null
+    }
+    return applicationsViewportObservation(
+        expectedProjection = expectedProjection,
+        viewportStartOffset = viewportStartOffset,
+        viewportEndOffset = viewportEndOffset,
+        totalItemsCount = totalItemsCount,
+        visibleRows = visibleRows,
+        isScrollInProgress = false,
+        generation = generation
+    )
+}
+
+enum class ApplicationsPageDirection { UP, DOWN }
+
+fun applicationsPageTarget(
+    expectedProjection: ApplicationsProjectionIdentity,
+    observation: ApplicationsViewportObservation?,
+    selectedComponentKey: String?,
+    direction: ApplicationsPageDirection
+): String? {
+    if (observation == null ||
+        observation.projectionIdentity != expectedProjection ||
+        observation.isScrollInProgress ||
+        expectedProjection.componentKeys.isEmpty()
+    ) {
+        return null
+    }
+    val selectedIndex = expectedProjection.componentKeys.indexOf(selectedComponentKey)
+    if (selectedIndex < 0) return null
+
+    val intersecting = observation.visibleRows.filter { row ->
+        rowEnd(row) > observation.viewportStartOffset.toLong() &&
+            row.offset < observation.viewportEndOffset
+    }
+    if (intersecting.isEmpty()) return null
+    val fullyVisibleCount = intersecting.count { row ->
+        row.offset >= observation.viewportStartOffset &&
+            rowEnd(row) <= observation.viewportEndOffset.toLong()
+    }
+    val stride = fullyVisibleCount.coerceAtLeast(1)
+    val delta = if (direction == ApplicationsPageDirection.UP) -stride else stride
+    return expectedProjection.componentKeys[(selectedIndex + delta).coerceIn(
+        expectedProjection.componentKeys.indices
+    )]
+}
+
+sealed interface ApplicationsSelectionReveal {
+    data object None : ApplicationsSelectionReveal
+    data class ScrollBy(val pixels: Int) : ApplicationsSelectionReveal
+    data class ScrollToItem(val index: Int) : ApplicationsSelectionReveal
+    data class AlignStart(val index: Int) : ApplicationsSelectionReveal
+}
+
+data class ApplicationsRevealTrigger(
+    val selectedComponentKey: String?,
+    val projectionIdentity: ApplicationsProjectionIdentity,
+    val layoutIdentity: Any
+)
+
+fun applicationsSelectionReveal(
+    expectedProjection: ApplicationsProjectionIdentity,
+    observation: ApplicationsViewportObservation?,
+    selectedComponentKey: String?
+): ApplicationsSelectionReveal {
+    if (observation == null ||
+        observation.projectionIdentity != expectedProjection ||
+        observation.isScrollInProgress
+    ) {
+        return ApplicationsSelectionReveal.None
+    }
+    val selectedIndex = expectedProjection.componentKeys.indexOf(selectedComponentKey)
+    if (selectedIndex < 0) return ApplicationsSelectionReveal.None
+    val row = observation.visibleRows.firstOrNull {
+        it.index == selectedIndex && it.componentKey == selectedComponentKey
+    } ?: return ApplicationsSelectionReveal.ScrollToItem(selectedIndex)
+    val rowEnd = rowEnd(row)
+    if (row.size > observation.viewportExtent) {
+        return ApplicationsSelectionReveal.AlignStart(selectedIndex)
+    }
+    if (row.offset >= observation.viewportStartOffset &&
+        rowEnd <= observation.viewportEndOffset.toLong()
+    ) {
+        return ApplicationsSelectionReveal.None
+    }
+    if (rowEnd <= observation.viewportStartOffset ||
+        row.offset >= observation.viewportEndOffset
+    ) {
+        return ApplicationsSelectionReveal.ScrollToItem(selectedIndex)
+    }
+    return if (row.offset < observation.viewportStartOffset) {
+        ApplicationsSelectionReveal.ScrollBy(row.offset - observation.viewportStartOffset)
+    } else {
+        ApplicationsSelectionReveal.ScrollBy(
+            (rowEnd - observation.viewportEndOffset).toInt()
+        )
+    }
+}
+
+private fun rowEnd(row: ApplicationsVisibleRow): Long =
+    row.offset.toLong() + row.size.toLong()
+
+/**
+ * Process-local viewport slots. Activating a replacement owner invalidates the old measurement;
+ * stale owners cannot publish or clear the replacement.
+ */
+class ApplicationsViewportRegistry {
+    private data class OwnerAuthority(
+        val token: Any,
+        val lease: Long
+    )
+
+    private data class Slot(
+        val owner: ApplicationsViewportOwner,
+        val generation: ApplicationsViewportGeneration,
+        val observation: ApplicationsViewportObservation?
+    )
+
+    private val nextOwnerLease = AtomicLong(1)
+    private val authorities = mutableMapOf<LauncherSurface, OwnerAuthority>()
+    private val slots = mutableMapOf<LauncherSurface, Slot>()
+
+    @Synchronized
+    fun registerOwner(
+        surface: LauncherSurface,
+        token: Any = Any()
+    ): ApplicationsViewportOwner {
+        val owner = ApplicationsViewportOwner(token, nextOwnerLease.getAndIncrement())
+        authorities[surface] = OwnerAuthority(owner.token, owner.lease)
+        slots.remove(surface)
+        return owner
+    }
+
+    @Synchronized
+    fun unregisterOwner(surface: LauncherSurface, owner: ApplicationsViewportOwner) {
+        if (!isAuthoritative(surface, owner)) return
+        authorities.remove(surface)
+        slots.remove(surface)
+    }
+
+    @Synchronized
+    fun activate(surface: LauncherSurface, owner: ApplicationsViewportOwner) {
+        if (!isAuthoritative(surface, owner)) return
+        if (slots[surface]?.owner === owner) return
+        slots[surface] = Slot(owner, ApplicationsViewportGeneration.INITIAL, null)
+    }
+
+    @Synchronized
+    fun activate(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner,
+        generation: ApplicationsViewportGeneration
+    ) {
+        if (!isAuthoritative(surface, owner)) return
+        val slot = slots[surface]
+        if (slot?.owner === owner && slot.generation == generation) return
+        slots[surface] = Slot(owner, generation, null)
+    }
+
+    @Synchronized
+    fun publish(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner,
+        observation: ApplicationsViewportObservation?,
+        generation: ApplicationsViewportGeneration =
+            observation?.generation ?: ApplicationsViewportGeneration.INITIAL
+    ) {
+        val slot = slots[surface] ?: return
+        if (slot.owner !== owner || slot.generation != generation) return
+        slots[surface] = slot.copy(observation = observation)
+    }
+
+    @Synchronized
+    fun invalidate(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner,
+        generation: ApplicationsViewportGeneration
+    ) {
+        val slot = slots[surface] ?: return
+        if (slot.owner !== owner || slot.generation != generation) return
+        slots[surface] = slot.copy(observation = null)
+    }
+
+    @Synchronized
+    fun invalidate(surface: LauncherSurface, owner: ApplicationsViewportOwner) {
+        val slot = slots[surface] ?: return
+        if (slot.owner !== owner) return
+        slots[surface] = slot.copy(observation = null)
+    }
+
+    @Synchronized
+    fun deactivate(surface: LauncherSurface, owner: ApplicationsViewportOwner) {
+        if (slots[surface]?.owner === owner) slots.remove(surface)
+    }
+
+    @Synchronized
+    fun deactivate(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner,
+        generation: ApplicationsViewportGeneration
+    ) {
+        val slot = slots[surface]
+        if (slot?.owner === owner && slot.generation == generation) slots.remove(surface)
+    }
+
+    /** Process topology authority uses this when a logical surface itself changes validity. */
+    @Synchronized
+    fun invalidateSurface(surface: LauncherSurface) {
+        slots.remove(surface)
+    }
+
+    @Synchronized
+    fun current(
+        surface: LauncherSurface,
+        expectedProjection: ApplicationsProjectionIdentity
+    ): ApplicationsViewportObservation? =
+        slots[surface]?.observation?.takeIf {
+            it.projectionIdentity == expectedProjection &&
+                it.generation == slots[surface]?.generation
+        }
+
+    private fun isAuthoritative(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner
+    ): Boolean {
+        val authority = authorities[surface] ?: return false
+        return authority.token === owner.token && authority.lease == owner.lease
+    }
+}

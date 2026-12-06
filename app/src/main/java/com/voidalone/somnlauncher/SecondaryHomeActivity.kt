@@ -9,6 +9,9 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.voidalone.somnlauncher.ui.theme.SomnLauncherTheme
 
 const val ACTION_EXPLICIT_SECONDARY_WORKSPACE = "com.voidalone.somnlauncher.action.EXPLICIT_SECONDARY_WORKSPACE"
@@ -34,12 +37,22 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     private val state get() = session.state
     private val inputMapper = SemanticInputMapper()
     private val hostToken = Any()
+    private var applicationsViewportOwner: ApplicationsViewportOwner? = null
     private var registered = false
     private var textInputActive = false
+    private var applicationsViewportHostActive by mutableStateOf(false)
+    private var applicationsViewportHostEpoch by mutableStateOf(0L)
+    private var applicationsViewportTouchActive by mutableStateOf(false)
+    private var applicationsViewportTouchEpoch by mutableStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!validateAndRegisterSecondaryActivity()) return
+        val viewportOwner = session.applicationsViewportRegistry.registerOwner(
+            LauncherSurface.SECONDARY
+        ).also {
+            applicationsViewportOwner = it
+        }
         // SECONDARY_HOME creation is also Android's automatic boot/panel-restoration path.
         // Only singleTop re-entry is unambiguously a targeted Home command; creation must
         // preserve the process-held space and logical focus.
@@ -59,6 +72,12 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                 LauncherScreen(
                     state = state,
                     applicationIconLoader = session.applicationIconLoader,
+                    applicationsViewportRegistry = session.applicationsViewportRegistry,
+                    applicationsViewportOwner = viewportOwner,
+                    applicationsViewportHostActive = applicationsViewportHostActive,
+                    applicationsViewportHostEpoch = applicationsViewportHostEpoch,
+                    applicationsViewportTouchActive = applicationsViewportTouchActive,
+                    applicationsViewportTouchEpoch = applicationsViewportTouchEpoch,
                     surface = LauncherSurface.SECONDARY,
                     onSelectApplication = {
                         state.touchSelect(LauncherSurface.SECONDARY, it)
@@ -96,6 +115,8 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
 
     override fun onStart() {
         super.onStart()
+        applicationsViewportHostEpoch += 1
+        applicationsViewportHostActive = true
         if (registered) session.secondaryDisplayCoordinator.updateHostLifecycle(hostToken, SecondaryHostLifecycle.STARTED)
     }
 
@@ -105,11 +126,18 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     }
 
     override fun onStop() {
+        applicationsViewportHostActive = false
+        applicationsViewportOwner?.let {
+            session.applicationsViewportRegistry.deactivate(LauncherSurface.SECONDARY, it)
+        }
         if (registered) session.secondaryDisplayCoordinator.updateHostLifecycle(hostToken, SecondaryHostLifecycle.STOPPED)
         super.onStop()
     }
 
     override fun onDestroy() {
+        applicationsViewportOwner?.let {
+            session.applicationsViewportRegistry.unregisterOwner(LauncherSurface.SECONDARY, it)
+        }
         if (registered) session.secondaryDisplayCoordinator.unregisterHost(hostToken)
         Log.i("SomnLauncher", "event=secondary_activity_destroyed role=$secondaryRole displayId=${display?.displayId ?: -1}")
         super.onDestroy()
@@ -120,6 +148,26 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
         if (session.dispatchInput(this, input, LauncherSurface.SECONDARY, hostRole)) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                applicationsViewportTouchActive = true
+                applicationsViewportTouchEpoch += 1
+                applicationsViewportOwner?.let {
+                    session.applicationsViewportRegistry.invalidate(
+                        LauncherSurface.SECONDARY,
+                        it
+                    )
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                applicationsViewportTouchActive = false
+                applicationsViewportTouchEpoch += 1
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
