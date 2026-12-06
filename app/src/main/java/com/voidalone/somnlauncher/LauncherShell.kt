@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +63,6 @@ internal fun LauncherShell(
             SpatialNavigator(
                 space = space,
                 order = state.spaceConfiguration(surface).order,
-                surface = surface,
                 active = active,
                 onSpaceChange = onSpaceChange
             )
@@ -117,65 +120,45 @@ private fun TransientStatus(
 private fun SpatialNavigator(
     space: SpaceId,
     order: List<SpaceId>,
-    surface: LauncherSurface,
     active: Boolean,
     onSpaceChange: (SpaceId) -> Unit
 ) {
+    val pillShape = RoundedCornerShape(SomnSpacing.Comfortable)
     Row(
         Modifier
             .fillMaxWidth()
-            .border(
-                SomnBorderTokens.StandardWidth,
-                if (active) SomnColors.Attention else SomnColors.Border
-            )
-            .background(SomnColors.RaisedPanel),
+            .background(SomnColors.RaisedPanel)
+            .padding(horizontal = SomnSpacing.Small),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            Modifier
-                .widthIn(min = 84.dp)
-                .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-                .padding(horizontal = SomnSpacing.Panel),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-        ) {
-            Text(
-                surface.name,
-                color = SomnColors.PrimaryText,
-                fontFamily = SomnTypographyRoles.Navigation.fontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = SomnTypographyRoles.Navigation.fontSize,
-                maxLines = 1
-            )
-            Text(
-                if (active) "● FOCUSED" else "○ READY",
-                color = if (active) {
-                    SomnSelectionTokens.FocusedStatus
-                } else {
-                    SomnSelectionTokens.ReadyStatus
-                },
-                fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
-                fontSize = SomnTypographyRoles.CommandHint.fontSize,
-                maxLines = 1
-            )
-        }
+        FocusIndicator(
+            active = active,
+            modifier = Modifier
+                .padding(horizontal = SomnSpacing.Small)
+                .width(SomnSpacing.Section)
+                .height(SomnDensityTokens.ChromeTouchTarget - SomnSpacing.Comfortable)
+        )
         order.forEach { tab ->
             val selected = tab == space
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .background(if (selected) SomnSelectionTokens.Background else Color.Transparent)
-                    .border(
-                        if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                        if (selected) SomnSelectionTokens.Border else Color.Transparent
-                    )
+                    .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
                     .clickable { onSpaceChange(tab) }
-                    .heightIn(min = SomnDensityTokens.ChromeTouchTarget),
+                    .padding(
+                        horizontal = SomnSpacing.Small,
+                        vertical = SomnSpacing.Small
+                    )
+                    .clip(pillShape)
+                    .background(
+                        if (selected) SomnSelectionTokens.Background else SomnColors.Panel
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    tab.title,
-                    modifier = Modifier.padding(horizontal = SomnSpacing.Small),
-                    color = if (selected) SomnColors.Accent else SomnColors.MutedText,
+                    navigatorLabel(tab),
+                    modifier = Modifier.padding(horizontal = SomnSpacing.Compact),
+                    color = if (selected) SomnColors.PrimaryText else SomnColors.MutedText,
                     fontFamily = SomnTypographyRoles.Navigation.fontFamily,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     fontSize = SomnTypographyRoles.Navigation.fontSize,
@@ -186,4 +169,32 @@ private fun SpatialNavigator(
             }
         }
     }
+}
+
+@Composable
+private fun FocusIndicator(
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val indicatorShape = RoundedCornerShape(SomnSpacing.Comfortable)
+    Box(
+        modifier = modifier
+            .clip(indicatorShape)
+            .background(
+                if (active) SomnColors.Accent.copy(alpha = 0.16f)
+                else Color.Transparent
+            )
+            .border(
+                SomnBorderTokens.StandardWidth,
+                if (active) SomnColors.Accent.copy(alpha = 0.45f) else SomnColors.Border,
+                indicatorShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {}
+}
+
+private fun navigatorLabel(space: SpaceId): String = when (space) {
+    SpaceId.AMBIENT -> "Home"
+    SpaceId.APPLICATIONS -> "Apps"
+    SpaceId.SETTINGS -> "Settings"
 }
