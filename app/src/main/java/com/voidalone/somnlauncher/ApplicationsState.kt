@@ -9,9 +9,10 @@ interface ApplicationProjectionItem {
 
 enum class ApplicationsInteractionTarget { SEARCH, LIST }
 
-/** Identity of a single controller move into or within the list. */
+/** Identity of a single controller request for the results viewport. */
 sealed interface ApplicationsNavigationRequest {
     class CenterSelection internal constructor() : ApplicationsNavigationRequest
+    class RevealGridSelection internal constructor() : ApplicationsNavigationRequest
     class ResetToTop internal constructor(
         val projection: ApplicationsProjectionIdentity
     ) : ApplicationsNavigationRequest

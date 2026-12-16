@@ -145,7 +145,10 @@ data class SemanticInputResult(
 internal fun LauncherCommand.isApplicationsViewportJump(space: SpaceId): Boolean =
     space == SpaceId.APPLICATIONS && (this == LauncherCommand.LEFT || this == LauncherCommand.RIGHT)
 
-internal fun SemanticInputResult.suppressesRepeatIn(space: SpaceId): Boolean =
+internal fun SemanticInputResult.suppressesRepeatIn(
+    space: SpaceId,
+    drawerLayout: AppsDrawerLayout = AppsDrawerLayout.CURRENT
+): Boolean = drawerLayout != AppsDrawerLayout.RAIL_GRID &&
     isHardwareRepeat && command?.isApplicationsViewportJump(space) == true
 
 data class SemanticInputDispatchDecision(

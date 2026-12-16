@@ -1,5 +1,6 @@
 package com.voidalone.somnlauncher
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 
@@ -29,6 +30,7 @@ internal fun LauncherScreen(
     allowSystemWallpaper: Boolean = false
 ) {
     val applicationsListState = rememberLazyListState()
+    val applicationsGridState = rememberLazyGridState()
     val menu = state.appContextMenu?.takeIf { it.source == surface }
     val picker = state.appFolderPicker?.takeIf { it.surface == surface }
     LauncherShell(
@@ -73,6 +75,7 @@ internal fun LauncherScreen(
                 applicationsViewportRegistry,
                 applicationsViewportOwner,
                 applicationsListState,
+                applicationsGridState,
                 applicationsViewportHostActive &&
                     (surface == LauncherSurface.PRIMARY || state.secondaryInteractive),
                 if (surface == LauncherSurface.SECONDARY) {

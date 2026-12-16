@@ -696,14 +696,19 @@ class LauncherState(
     fun navigate(
         command: LauncherCommand,
         surface: LauncherSurface = logicalFocus,
-        applicationsViewport: ApplicationsViewportObservation? = null
+        applicationsViewport: ApplicationsViewportObservation? = null,
+        applicationsGridColumns: Int? = null
     ) {
         if (command == LauncherCommand.PREVIOUS_SPACE || command == LauncherCommand.NEXT_SPACE) {
             changeSpace(surface, if (command == LauncherCommand.PREVIOUS_SPACE) -1 else 1)
             return
         }
         if (space(surface) == SpaceId.APPLICATIONS) {
-            navigateApplications(command, surface, applicationsViewport)
+            if (appsDrawerLayouts[surface] == AppsDrawerLayout.RAIL_GRID) {
+                navigateApplicationsGrid(command, surface, applicationsGridColumns)
+            } else {
+                navigateApplications(command, surface, applicationsViewport)
+            }
             return
         }
         val delta = when (command) {
@@ -848,6 +853,29 @@ class LauncherState(
                 next
             }
         ))
+    }
+
+    private fun navigateApplicationsGrid(
+        command: LauncherCommand,
+        surface: LauncherSurface,
+        columns: Int?
+    ) {
+        val current = surfaceState(surface)
+        val applications = current.applications
+        val next = if (applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
+            if (command != LauncherCommand.DOWN) return
+            applications.targetResults()
+        } else {
+            if (columns == null) return
+            val projection = projectedApps(surface)
+            val index = projection.indexOfFirst { it.componentKey == applications.selectedComponentKey }
+            val destination = applicationsGridDestination(index, projection.size, columns, command)
+                ?: return
+            applications.select(projection[destination].componentKey, applicationsCatalog(applications))
+        }
+        updateSurface(surface, current.copy(applications = next.copy(
+            navigationRequest = ApplicationsNavigationRequest.RevealGridSelection()
+        )))
     }
 
     private fun unwindApplications(surface: LauncherSurface): BackOutcome {

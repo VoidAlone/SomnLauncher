@@ -1,0 +1,201 @@
+package com.voidalone.somnlauncher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+
+@Composable
+internal fun ApplicationGrid(
+    state: LauncherState,
+    applicationIconLoader: ApplicationIconLoader,
+    applications: ApplicationsState,
+    projectedApps: List<LauncherApp>,
+    compact: Boolean,
+    gridState: LazyGridState,
+    surface: LauncherSurface,
+    viewportRegistry: ApplicationsViewportRegistry,
+    viewportOwner: ApplicationsViewportOwner,
+    viewportEnabled: Boolean,
+    viewportEnvironmentIdentity: Any,
+    viewportTouchActive: Boolean,
+    viewportTouchEpoch: Long,
+    layoutIdentity: Any,
+    onSelect: (String) -> Unit
+) {
+    val projection = ApplicationsProjectionIdentity.of(projectedApps.map(LauncherApp::componentKey))
+    val measurement = state.applicationsViewportMeasurementIdentity(surface)
+    val generation = remember(
+        projection, measurement, layoutIdentity, viewportEnabled, viewportEnvironmentIdentity
+    ) { ApplicationsViewportGeneration.next() }
+    // Only use layoutInfo once the grid for this generation has actually been placed.
+    var placedSize by remember(generation) { mutableStateOf<IntSize?>(null) }
+    val selectedKey = applications.selectedComponentKey
+    val selectionIdentity = selectedKey to projection
+    val navigation = applications.navigationRequest
+    var acknowledgedNavigation by remember(viewportOwner, surface) { mutableStateOf(navigation) }
+    var acknowledgedTouchEpoch by remember(viewportOwner, surface) {
+        mutableStateOf(viewportTouchEpoch)
+    }
+    var touchSuppressedSelection by remember(viewportOwner, surface) {
+        mutableStateOf<Pair<String?, ApplicationsProjectionIdentity>?>(null)
+    }
+
+    DisposableEffect(viewportRegistry, viewportOwner, surface, generation) {
+        if (viewportEnabled) viewportRegistry.activate(surface, viewportOwner, generation)
+        onDispose { viewportRegistry.deactivate(surface, viewportOwner, generation) }
+    }
+    LaunchedEffect(viewportRegistry, viewportOwner, surface, generation, gridState) {
+        if (!viewportEnabled) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.takeIf { it.matchesPlacement(placedSize, projection) }
+                ?.let { ApplicationsGridGeometry(generation, projection, measurement, it.maxSpan) }
+        }.collect { viewportRegistry.publishGrid(surface, viewportOwner, generation, it) }
+    }
+    LaunchedEffect(selectionIdentity, navigation, generation, placedSize, viewportTouchEpoch, gridState) {
+        val pending = navigation.takeUnless { it === acknowledgedNavigation }
+        if (acknowledgedTouchEpoch != viewportTouchEpoch || viewportTouchActive) {
+            acknowledgedTouchEpoch = viewportTouchEpoch
+            touchSuppressedSelection = selectionIdentity
+            // Do not interrupt a drag or re-reveal an old selection when touch ends.
+            if (viewportTouchActive || pending !is ApplicationsNavigationRequest.ResetToTop) {
+                acknowledgedNavigation = navigation
+                return@LaunchedEffect
+            }
+        }
+        if (!viewportEnabled) {
+            acknowledgedNavigation = navigation
+            return@LaunchedEffect
+        }
+        if (pending == null && touchSuppressedSelection == selectionIdentity) return@LaunchedEffect
+        val index = projection.componentKeys.indexOf(selectedKey)
+        if (index < 0) return@LaunchedEffect
+        val layout = snapshotFlow { gridState.layoutInfo }
+            .first { it.matchesPlacement(placedSize, projection) }
+        if (!selectionStillMatches(state, surface, selectedKey, projection, navigation) ||
+            state.appsDrawerLayouts[surface] != AppsDrawerLayout.RAIL_GRID ||
+            state.applicationsViewportMeasurementIdentity(surface) != measurement
+        ) return@LaunchedEffect
+
+        if (pending is ApplicationsNavigationRequest.ResetToTop) {
+            if (pending.projection != projection) return@LaunchedEffect
+            if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0 ||
+                gridState.isScrollInProgress
+            ) gridState.scrollToItem(0)
+        } else {
+            val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            val start = layout.viewportStartOffset
+            val end = layout.viewportEndOffset
+            if (item == null || item.size.height > end - start) {
+                gridState.scrollToItem(index)
+            } else {
+                val top = item.offset.y
+                val bottom = top + item.size.height
+                val delta = when {
+                    top < start -> top - start
+                    bottom > end -> bottom - end
+                    else -> 0
+                }
+                if (delta != 0) gridState.scrollBy(delta.toFloat())
+            }
+        }
+        touchSuppressedSelection = null
+        acknowledgedNavigation = navigation
+    }
+
+    key(generation) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 96.dp),
+            modifier = Modifier.fillMaxSize().onGloballyPositioned { placedSize = it.size },
+            state = gridState,
+            contentPadding = PaddingValues(SomnSpacing.Standard),
+            horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard),
+            verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
+        ) {
+            items(projectedApps, key = LauncherApp::componentKey) { app ->
+                ApplicationTile(app, applicationIconLoader, compact, app.componentKey == selectedKey) {
+                    onSelect(app.componentKey)
+                }
+            }
+        }
+    }
+}
+
+private fun LazyGridLayoutInfo.matchesPlacement(
+    placedSize: IntSize?,
+    projection: ApplicationsProjectionIdentity
+): Boolean = viewportSize == placedSize && viewportSize.width > 0 && viewportSize.height > 0 &&
+    maxSpan > 0 && totalItemsCount == projection.size && visibleItemsInfo.isNotEmpty() &&
+    visibleItemsInfo.all {
+        projection.componentKeys.getOrNull(it.index) == it.key &&
+            it.row == it.index / maxSpan && it.column == it.index % maxSpan
+    }
+
+@Composable
+private fun ApplicationTile(
+    app: LauncherApp,
+    applicationIconLoader: ApplicationIconLoader,
+    compact: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) SomnSelectionTokens.Background else SomnColors.RaisedPanel)
+            .border(
+                if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
+                if (selected) SomnSelectionTokens.Border else Color.Transparent
+            )
+            .selectable(selected, onClick = onSelect)
+            .padding(SomnSpacing.Standard),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(SomnSpacing.Small)
+    ) {
+        ApplicationIcon(app, applicationIconLoader, compact)
+        Text(
+            app.label,
+            modifier = Modifier.fillMaxWidth(),
+            color = if (selected) SomnColors.PrimaryText else SomnColors.ListText,
+            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+            fontSize = SomnTypographyRoles.Metadata.fontSize,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

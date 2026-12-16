@@ -12,6 +12,15 @@ import org.junit.Test
 
 class LauncherStateTest {
     @Test
+    fun appsDrawerLayoutCyclesThroughBothPersistedRailOptions() {
+        assertEquals(AppsDrawerLayout.RAIL_LIST, AppsDrawerLayout.CURRENT.next())
+        assertEquals(AppsDrawerLayout.RAIL_GRID, AppsDrawerLayout.RAIL_LIST.next())
+        assertEquals(AppsDrawerLayout.CURRENT, AppsDrawerLayout.RAIL_GRID.next())
+        assertEquals(AppsDrawerLayout.RAIL_GRID, AppsDrawerLayout.fromStableId("rail_grid"))
+        assertEquals(AppsDrawerLayout.CURRENT, AppsDrawerLayout.fromStableId("unknown"))
+    }
+
+    @Test
     fun appsDrawerLayoutIsPerSurfaceAndKeepsFolderSearchAcrossSettingsDetour() {
         val state = activeSecondaryState()
         val bottom = LauncherSurface.SECONDARY
@@ -1138,6 +1147,82 @@ class LauncherStateTest {
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
         assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
         assertEquals(apps[7].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+    }
+
+    @Test
+    fun logicalFocusGridUsesTargetGeometryAndRejectsStaleHostOrProjection() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val apps = List(8) { testApp("App$it") }
+        state.showApps(apps)
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.updateAppsDrawerLayouts(
+            AppsDrawerLayouts(AppsDrawerLayout.RAIL_GRID, AppsDrawerLayout.RAIL_GRID)
+        )
+        val registry = ApplicationsViewportRegistry()
+        val topOwner = registry.registerOwner(top)
+        val bottomOwner = registry.registerOwner(bottom)
+        val generation = ApplicationsViewportGeneration.next()
+        val projection = ApplicationsProjectionIdentity.of(apps.map(LauncherApp::componentKey))
+        fun geometry(surface: LauncherSurface, columns: Int) = ApplicationsGridGeometry(
+            generation, projection, state.applicationsViewportMeasurementIdentity(surface), columns
+        )
+        registry.activate(top, topOwner, generation)
+        registry.activate(bottom, bottomOwner, generation)
+        registry.publishGrid(top, topOwner, generation, geometry(top, 4))
+        registry.publishGrid(bottom, bottomOwner, generation, geometry(bottom, 3))
+
+        assertTrue(state.activate(top))
+        navigateFromLogicalFocus(state, LauncherCommand.DOWN, registry)
+        assertEquals(apps[4].componentKey, state.selectedApp(top)?.componentKey)
+        assertTrue(state.activate(bottom))
+        navigateFromLogicalFocus(state, LauncherCommand.DOWN, registry)
+        assertEquals(apps[3].componentKey, state.selectedApp(bottom)?.componentKey)
+
+        state.updateApplicationsQuery(bottom, "App") // Same keys; old query measurement isn't current.
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[3].componentKey, state.selectedApp(bottom)?.componentKey)
+        registry.publishGrid(bottom, bottomOwner, generation, geometry(bottom, 3))
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[4].componentKey, state.selectedApp(bottom)?.componentKey)
+
+        val replacement = registry.registerOwner(bottom)
+        val replacementGeneration = ApplicationsViewportGeneration.next()
+        registry.activate(bottom, replacement, replacementGeneration)
+        registry.publishGrid(bottom, bottomOwner, generation, geometry(bottom, 3))
+        // Even an otherwise usable list observation must not drive the grid.
+        registry.publish(bottom, replacement, stateViewport(projection, 2, replacementGeneration))
+        navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
+        assertEquals(apps[4].componentKey, state.selectedApp(bottom)?.componentKey)
+        assertEquals(apps[4].componentKey, state.selectedApp(top)?.componentKey)
+    }
+
+    @Test
+    fun gridNavigationClampsAtRowEdgesAndBackIssuesAnExplicitTopRequest() {
+        fun move(index: Int, command: LauncherCommand, columns: Int = 3) =
+            applicationsGridDestination(index, count = 8, columns = columns, command = command)
+        assertNull(move(2, LauncherCommand.RIGHT))
+        assertNull(move(3, LauncherCommand.LEFT))
+        assertNull(move(2, LauncherCommand.UP))
+        assertEquals(4, move(3, LauncherCommand.RIGHT))
+        assertEquals(7, move(5, LauncherCommand.DOWN))
+        assertNull(move(7, LauncherCommand.RIGHT))
+        assertNull(move(6, LauncherCommand.DOWN))
+        assertEquals(4, move(7, LauncherCommand.UP))
+        assertEquals(1, move(0, LauncherCommand.DOWN, columns = 1))
+        assertNull(move(0, LauncherCommand.RIGHT, columns = 1))
+
+        val state = LauncherState()
+        val top = LauncherSurface.PRIMARY
+        val app = testApp("Alpha")
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.showApps(listOf(app))
+        state.updateAppsDrawerLayouts(AppsDrawerLayouts(primary = AppsDrawerLayout.RAIL_GRID))
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, top, LauncherHostRole.PRIMARY_APP_FALLBACK)
+        assertEquals(app.componentKey, state.selectedApp(top)?.componentKey)
+        assertTrue(state.applicationsState(top).navigationRequest is ApplicationsNavigationRequest.ResetToTop)
     }
 
     @Test

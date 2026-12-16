@@ -316,7 +316,8 @@ class LauncherSession(private val application: Application) {
         hostRole: LauncherHostRole
     ): Boolean {
         val decision = semanticInputDispatchDecision(input) ?: return false
-        if (input.suppressesRepeatIn(state.space(state.logicalFocus))) return true
+        val target = state.logicalFocus
+        if (input.suppressesRepeatIn(state.space(target), state.appsDrawerLayouts[target])) return true
         if (decision.command == LauncherCommand.BACK) {
             handleBack(
                 host,
@@ -691,7 +692,23 @@ internal fun navigateFromLogicalFocus(
     viewports: ApplicationsViewportRegistry
 ) {
     val targetSurface = state.logicalFocus
-    val viewport = if (command.isApplicationsViewportJump(state.space(targetSurface))) {
+    val space = state.space(targetSurface)
+    if (space == SpaceId.APPLICATIONS &&
+        state.appsDrawerLayouts[targetSurface] == AppsDrawerLayout.RAIL_GRID &&
+        command != LauncherCommand.PREVIOUS_SPACE && command != LauncherCommand.NEXT_SPACE
+    ) {
+        val projection = ApplicationsProjectionIdentity.of(
+            state.projectedApps(targetSurface).map(LauncherApp::componentKey)
+        )
+        val columns = viewports.currentGridColumns(
+            targetSurface,
+            projection,
+            state.applicationsViewportMeasurementIdentity(targetSurface)
+        )
+        state.navigate(command, targetSurface, applicationsGridColumns = columns)
+        return
+    }
+    val viewport = if (command.isApplicationsViewportJump(space)) {
         val identity = ApplicationsProjectionIdentity.of(
             state.projectedApps(targetSurface).map(LauncherApp::componentKey)
         )

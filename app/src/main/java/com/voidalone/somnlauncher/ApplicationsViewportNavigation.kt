@@ -17,7 +17,7 @@ class ApplicationsViewportOwner internal constructor(
     internal val lease: Long
 )
 
-/** Exact ordered identity of the Applications projection rendered by a list. */
+/** Exact ordered identity of the rendered Applications projection. */
 class ApplicationsProjectionIdentity private constructor(componentKeys: List<String>) {
     val componentKeys: List<String> = componentKeys.toList()
     val size: Int get() = componentKeys.size
@@ -32,6 +32,52 @@ class ApplicationsProjectionIdentity private constructor(componentKeys: List<Str
     companion object {
         fun of(componentKeys: List<String>) =
             ApplicationsProjectionIdentity(componentKeys)
+    }
+}
+
+internal data class ApplicationsViewportMeasurementIdentity(
+    val query: String,
+    val catalog: List<LauncherApp>,
+    val collection: String?
+)
+
+internal fun LauncherState.applicationsViewportMeasurementIdentity(
+    surface: LauncherSurface
+): ApplicationsViewportMeasurementIdentity {
+    val applications = applicationsState(surface)
+    return ApplicationsViewportMeasurementIdentity(
+        query = applications.query,
+        catalog = apps,
+        collection = applications.folderName.takeIf { applications.folderSearch == null }
+    )
+}
+
+internal data class ApplicationsGridGeometry(
+    val generation: ApplicationsViewportGeneration,
+    val projection: ApplicationsProjectionIdentity,
+    val measurement: ApplicationsViewportMeasurementIdentity,
+    val columns: Int
+)
+
+/** Grid navigation is row-major and never wraps at a horizontal edge. */
+internal fun applicationsGridDestination(
+    index: Int,
+    count: Int,
+    columns: Int,
+    command: LauncherCommand
+): Int? {
+    if (columns <= 0 || index !in 0 until count) return null
+    val column = index % columns
+    return when (command) {
+        LauncherCommand.LEFT -> (index - 1).takeIf { column > 0 }
+        LauncherCommand.RIGHT -> (index + 1).takeIf { column < columns - 1 && it < count }
+        LauncherCommand.UP -> (index - columns).takeIf { it >= 0 }
+        LauncherCommand.DOWN -> if (index / columns < (count - 1) / columns) {
+            index + columns.coerceAtMost(count - 1 - index)
+        } else {
+            null
+        }
+        else -> null
     }
 }
 
@@ -243,7 +289,8 @@ class ApplicationsViewportRegistry {
     private data class Slot(
         val owner: ApplicationsViewportOwner,
         val generation: ApplicationsViewportGeneration,
-        val observation: ApplicationsViewportObservation?
+        val observation: ApplicationsViewportObservation?,
+        val gridGeometry: ApplicationsGridGeometry? = null
     )
 
     private val nextOwnerLease = AtomicLong(1)
@@ -301,6 +348,20 @@ class ApplicationsViewportRegistry {
     }
 
     @Synchronized
+    internal fun publishGrid(
+        surface: LauncherSurface,
+        owner: ApplicationsViewportOwner,
+        generation: ApplicationsViewportGeneration,
+        geometry: ApplicationsGridGeometry?
+    ) {
+        val slot = slots[surface] ?: return
+        if (slot.owner !== owner || slot.generation != generation) return
+        slots[surface] = slot.copy(gridGeometry = geometry?.takeIf {
+            it.generation == generation && it.columns > 0
+        })
+    }
+
+    @Synchronized
     fun invalidate(
         surface: LauncherSurface,
         owner: ApplicationsViewportOwner,
@@ -349,6 +410,19 @@ class ApplicationsViewportRegistry {
             it.projectionIdentity == expectedProjection &&
                 it.generation == slots[surface]?.generation
         }
+
+    @Synchronized
+    internal fun currentGridColumns(
+        surface: LauncherSurface,
+        expectedProjection: ApplicationsProjectionIdentity,
+        expectedMeasurement: ApplicationsViewportMeasurementIdentity
+    ): Int? = slots[surface]?.let { slot ->
+        slot.gridGeometry?.takeIf {
+            it.generation == slot.generation &&
+                it.projection == expectedProjection &&
+                it.measurement == expectedMeasurement
+        }?.columns
+    }
 
     /** A second press must wait for the landing's layout publication, not reuse the old rows. */
     @Synchronized

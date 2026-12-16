@@ -313,3 +313,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Layout IDs (`current`, `rail_list`) persist separately for primary and secondary in the existing DataStore. Both use the same search, selection, and app actions. **Folders / Start** still opens the collection overlay in either layout, even with no folders. The rail adds no controller bindings.
 - Selection, collection, and query survive a trip to Settings, including a temporary global search started from a folder. Back and Home still unwind search as before. Viewport measurements are refreshed for the selected layout.
 - Debug build and unit tests passed, including the Settings round-trip. Layout switching worked in a Thor trial.
+
+## Apps drawer Rail + Grid
+
+- **Apps Drawer Layout** now cycles **Current → Rail + List → Rail + Grid → Current**, saved separately per logical display. The grid shares Search, Folders/Start, selection controls, and app actions with the lists. Below the same 320 dp threshold only the rail disappears; the grid still fits as many columns as its measured space allows.
+- The grid uses its own scroll position. D-pad Left/Right moves within a row and can repeat; Up/Down moves one row and clamps to the last tile when the last row is short. X opens Search, and Down returns from Search to results. Controller moves reveal the selected tile; touch may scroll away from it. Back follows the existing unwind order and requests the absolute top when it reaches the results, even if the first tile was already selected.
+- Controller grid moves wait for current geometry from the focused logical display, not the input source. A press before that display finishes measuring is ignored, not queued. Both list layouts retain their existing navigation and repeat filtering.
+- Debug build and unit tests passed, including preset cycling, grid edges, logical-focus geometry, stale evidence, repeat filtering, and Back-to-top. User feedback confirmed the grid worked well in a Thor trial.

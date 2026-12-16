@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -57,6 +58,7 @@ internal fun ApplicationsPage(
     viewportRegistry: ApplicationsViewportRegistry,
     viewportOwner: ApplicationsViewportOwner,
     listState: LazyListState,
+    gridState: LazyGridState,
     viewportEnabled: Boolean,
     viewportEnvironmentIdentity: Any,
     viewportTouchActive: Boolean,
@@ -77,7 +79,7 @@ internal fun ApplicationsPage(
     val configuration = LocalConfiguration.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val drawerLayout = state.appsDrawerLayouts[surface]
-        val showRail = drawerLayout == AppsDrawerLayout.RAIL_LIST && maxWidth >= 320.dp
+        val showRail = drawerLayout != AppsDrawerLayout.CURRENT && maxWidth >= 320.dp
         val showSidePane = maxWidth >= SomnDensityTokens.WideBreakpoint
         val compact = maxHeight < SomnDensityTokens.CompactHeightBreakpoint
         val layoutIdentity = listOf(
@@ -89,33 +91,39 @@ internal fun ApplicationsPage(
             configuration.densityDpi,
             configuration.fontScale
         )
-        val list: @Composable (Modifier) -> Unit = { modifier ->
-            ApplicationList(
+        val results: @Composable (Modifier) -> Unit = { modifier ->
+            ApplicationsResultsFrame(
                 state = state,
-                applicationIconLoader = applicationIconLoader,
                 applications = applications,
-                projectedApps = projectedApps,
+                resultCount = projectedApps.size,
                 compact = compact,
                 modifier = modifier,
-                listState = listState,
                 surface = surface,
-                viewportRegistry = viewportRegistry,
-                viewportOwner = viewportOwner,
-                viewportEnabled = viewportEnabled,
-                viewportEnvironmentIdentity = viewportEnvironmentIdentity,
-                viewportTouchActive = viewportTouchActive,
-                viewportTouchEpoch = viewportTouchEpoch,
-                layoutIdentity = layoutIdentity,
-                onSelect = onSelect,
                 onRetryDiscovery = onRetryDiscovery,
                 onQueryChange = onQueryChange,
                 onSearchTouch = onSearchTouch,
                 onConsumeImeRequest = onConsumeImeRequest,
                 onTextInputActiveChanged = onTextInputActiveChanged,
                 menuOpen = menuOpen
-            )
+            ) {
+                if (drawerLayout == AppsDrawerLayout.RAIL_GRID) {
+                    ApplicationGrid(
+                        state, applicationIconLoader, applications, projectedApps, compact,
+                        gridState, surface, viewportRegistry, viewportOwner, viewportEnabled,
+                        viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
+                        layoutIdentity, onSelect
+                    )
+                } else {
+                    ApplicationList(
+                        state, applicationIconLoader, applications, projectedApps, compact,
+                        listState, surface, viewportRegistry, viewportOwner, viewportEnabled,
+                        viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
+                        layoutIdentity, onSelect
+                    )
+                }
+            }
         }
-        AppsListPresentation(
+        AppsResultsPresentation(
             state = state,
             surface = surface,
             showSidePane = showSidePane,
@@ -126,32 +134,32 @@ internal fun ApplicationsPage(
             if (showRail) {
                 Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)) {
                     AppsCollectionRail(state, surface, applications)
-                    list(Modifier.weight(1f).fillMaxHeight())
+                    results(Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
-                list(modifier)
+                results(modifier)
             }
         }
     }
 }
 
-/** Both drawer layouts retain the same responsive selection controls. */
+/** All drawer layouts retain the same responsive selection controls. */
 @Composable
-private fun AppsListPresentation(
+private fun AppsResultsPresentation(
     state: LauncherState,
     surface: LauncherSurface,
     showSidePane: Boolean,
     onActivate: () -> Unit,
     onOptions: () -> Unit,
     onToggleFocus: () -> Unit,
-    list: @Composable (Modifier) -> Unit
+    results: @Composable (Modifier) -> Unit
 ) {
     if (showSidePane) {
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
         ) {
-            list(Modifier.weight(1.6f).fillMaxHeight())
+            results(Modifier.weight(1.6f).fillMaxHeight())
             SelectionPane(
                 state,
                 surface,
@@ -166,7 +174,7 @@ private fun AppsListPresentation(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
         ) {
-            list(Modifier.weight(1f).fillMaxWidth())
+            results(Modifier.weight(1f).fillMaxWidth())
             CompactSelectionBar(state, surface, onActivate, onOptions)
         }
     }
@@ -233,7 +241,6 @@ private fun ApplicationList(
     applications: ApplicationsState,
     projectedApps: List<LauncherApp>,
     compact: Boolean,
-    modifier: Modifier,
     listState: LazyListState,
     surface: LauncherSurface,
     viewportRegistry: ApplicationsViewportRegistry,
@@ -243,13 +250,7 @@ private fun ApplicationList(
     viewportTouchActive: Boolean,
     viewportTouchEpoch: Long,
     layoutIdentity: Any,
-    onSelect: (String) -> Unit,
-    onRetryDiscovery: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSearchTouch: () -> Unit,
-    onConsumeImeRequest: (Long) -> Unit,
-    onTextInputActiveChanged: (Boolean) -> Unit,
-    menuOpen: Boolean
+    onSelect: (String) -> Unit
 ) {
     val projectionIdentity = ApplicationsProjectionIdentity.of(
         projectedApps.map(LauncherApp::componentKey)
@@ -257,11 +258,7 @@ private fun ApplicationList(
     val selectedComponentKey = applications.selectedComponentKey
     val navigationRequest = applications.navigationRequest
     val selectionIdentity = selectedComponentKey to projectionIdentity
-    val measurementIdentity = ApplicationsViewportMeasurementIdentity(
-        query = applications.query,
-        catalog = state.apps,
-        collection = applications.folderName.takeIf { applications.folderSearch == null }
-    )
+    val measurementIdentity = state.applicationsViewportMeasurementIdentity(surface)
     val measurementGeneration = remember(
         projectionIdentity,
         measurementIdentity,
@@ -447,6 +444,65 @@ private fun ApplicationList(
                 listState.scrollToItem(reveal.index, 0)
         }
     }
+    key(measurementGeneration) {
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInRoot()
+                    layoutEvidence = ApplicationsListLayoutEvidence(
+                        generation = measurementGeneration,
+                        width = coordinates.size.width,
+                        height = coordinates.size.height,
+                        x = position.x,
+                        y = position.y
+                    )
+                },
+            state = listState
+        ) {
+            items(projectedApps, key = LauncherApp::componentKey) { app ->
+                val catalogIndex = state.apps.indexOfFirst {
+                    it.componentKey == app.componentKey
+                }.coerceAtLeast(0)
+                ApplicationRow(
+                    app = app,
+                    applicationIconLoader = applicationIconLoader,
+                    catalogIndex = catalogIndex,
+                    isSelected = app.componentKey == applications.selectedComponentKey,
+                    compact = compact,
+                    compactDisambiguator = if (
+                        compact && projectedApps.count {
+                            it.label.equals(app.label, ignoreCase = true) &&
+                                it.packageName == app.packageName
+                        } > 1
+                    ) {
+                        app.component.shortClassName.removePrefix(".")
+                    } else {
+                        null
+                    },
+                    onSelect = onSelect
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApplicationsResultsFrame(
+    state: LauncherState,
+    applications: ApplicationsState,
+    resultCount: Int,
+    compact: Boolean,
+    modifier: Modifier,
+    surface: LauncherSurface,
+    onRetryDiscovery: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSearchTouch: () -> Unit,
+    onConsumeImeRequest: (Long) -> Unit,
+    onTextInputActiveChanged: (Boolean) -> Unit,
+    menuOpen: Boolean,
+    results: @Composable () -> Unit
+) {
     Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
         val collectionLabel = when {
             applications.folderSearch != null -> "All Apps (search)"
@@ -454,8 +510,8 @@ private fun ApplicationList(
         }
         ApplicationSearch(
             applications = applications,
-            resultCount = projectedApps.size,
-            totalCount = if (applications.query.isEmpty()) projectedApps.size else state.apps.size,
+            resultCount = resultCount,
+            totalCount = if (applications.query.isEmpty()) resultCount else state.apps.size,
             compact = compact,
             onQueryChange = onQueryChange,
             onSearchTouch = onSearchTouch,
@@ -505,54 +561,14 @@ private fun ApplicationList(
                     SomnColors.Error,
                     onRetryDiscovery
                 )
-            projectedApps.isEmpty() && applications.folderName != null &&
+            resultCount == 0 && applications.folderName != null &&
                 applications.folderSearch == null ->
                 MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", SomnColors.MutedText)
             state.apps.isEmpty() ->
                 MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", SomnColors.MutedText)
-            projectedApps.isEmpty() ->
+            resultCount == 0 ->
                 MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", SomnColors.MutedText)
-            else -> key(measurementGeneration) {
-                LazyColumn(
-                    Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { coordinates ->
-                            val position = coordinates.positionInRoot()
-                            layoutEvidence = ApplicationsListLayoutEvidence(
-                                generation = measurementGeneration,
-                                width = coordinates.size.width,
-                                height = coordinates.size.height,
-                                x = position.x,
-                                y = position.y
-                            )
-                        },
-                    state = listState
-                ) {
-                    items(projectedApps, key = LauncherApp::componentKey) { app ->
-                        val catalogIndex = state.apps.indexOfFirst {
-                            it.componentKey == app.componentKey
-                        }.coerceAtLeast(0)
-                        ApplicationRow(
-                            app = app,
-                            applicationIconLoader = applicationIconLoader,
-                            catalogIndex = catalogIndex,
-                            isSelected = app.componentKey == applications.selectedComponentKey,
-                            compact = compact,
-                            compactDisambiguator = if (
-                                compact && projectedApps.count {
-                                    it.label.equals(app.label, ignoreCase = true) &&
-                                        it.packageName == app.packageName
-                                } > 1
-                            ) {
-                                app.component.shortClassName.removePrefix(".")
-                            } else {
-                                null
-                            },
-                            onSelect = onSelect
-                        )
-                    }
-                }
-            }
+            else -> results()
         }
     }
 }
@@ -587,12 +603,6 @@ private data class ApplicationsListPlacement(
     val height: Int,
     val x: Float,
     val y: Float
-)
-
-private data class ApplicationsViewportMeasurementIdentity(
-    val query: String,
-    val catalog: List<LauncherApp>,
-    val collection: String?
 )
 
 private data class RawApplicationsVisibleRow(
@@ -648,7 +658,7 @@ private fun ApplicationsPublicationSnapshot.currentObservation(
     )
 }
 
-private fun selectionStillMatches(
+internal fun selectionStillMatches(
     state: LauncherState,
     surface: LauncherSurface,
     selectedComponentKey: String?,
@@ -738,7 +748,7 @@ private fun ApplicationRow(
 }
 
 @Composable
-private fun ApplicationIcon(
+internal fun ApplicationIcon(
     app: LauncherApp,
     applicationIconLoader: ApplicationIconLoader,
     compact: Boolean

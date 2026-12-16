@@ -53,6 +53,9 @@ class SemanticInputMapperTest {
         assertFalse(first.suppressesRepeatIn(SpaceId.APPLICATIONS))
         assertTrue(rightRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
         assertTrue(leftRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
+        assertTrue(rightRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS, AppsDrawerLayout.RAIL_LIST))
+        assertFalse(rightRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS, AppsDrawerLayout.RAIL_GRID))
+        assertFalse(leftRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS, AppsDrawerLayout.RAIL_GRID))
         assertFalse(rightRepeat.suppressesRepeatIn(SpaceId.SETTINGS))
         assertFalse(downRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
     }

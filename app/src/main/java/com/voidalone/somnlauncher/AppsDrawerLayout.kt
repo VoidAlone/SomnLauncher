@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.map
 
 internal enum class AppsDrawerLayout(val stableId: String, val title: String) {
     CURRENT("current", "Current"),
-    RAIL_LIST("rail_list", "Rail + List");
+    RAIL_LIST("rail_list", "Rail + List"),
+    RAIL_GRID("rail_grid", "Rail + Grid");
 
-    fun next(): AppsDrawerLayout = if (this == CURRENT) RAIL_LIST else CURRENT
+    fun next(): AppsDrawerLayout = entries[(ordinal + 1) % entries.size]
 
     companion object {
         fun fromStableId(id: String?): AppsDrawerLayout =
