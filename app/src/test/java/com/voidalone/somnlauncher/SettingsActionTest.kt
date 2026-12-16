@@ -10,6 +10,7 @@ class SettingsActionTest {
         assertEquals(
             listOf(
                 SomnSettingsAction.OPEN_APPLICATIONS,
+                SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
                 SomnSettingsAction.CHOOSE_BACKDROP,
                 SomnSettingsAction.CLEAR_BACKDROP,
                 SomnSettingsAction.FOCAL_LEFT,
@@ -20,7 +21,7 @@ class SettingsActionTest {
             ),
             orderedSettingsActions(diagnosticsAvailable = false)
         )
-        assertNull(resolveSettingsAction(8, diagnosticsAvailable = false))
+        assertNull(resolveSettingsAction(9, diagnosticsAvailable = false))
     }
 
     @Test

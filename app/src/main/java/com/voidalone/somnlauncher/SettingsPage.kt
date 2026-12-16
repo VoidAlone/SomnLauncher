@@ -49,6 +49,7 @@ internal fun SettingsPage(
                 Box(Modifier.weight(1f)) {
                     SettingsActionsPanel(
                         state,
+                        surface,
                         actions,
                         selected,
                         backdropRendered,
@@ -66,6 +67,7 @@ internal fun SettingsPage(
                 CompactSettingsStatusPanel(state, backdropRendered, Modifier.fillMaxWidth())
                 SettingsActionsPanel(
                     state,
+                    surface,
                     actions,
                     selected,
                     backdropRendered,
@@ -155,6 +157,7 @@ private fun SettingsStatusPanel(
 @Composable
 private fun SettingsActionsPanel(
     state: LauncherState,
+    surface: LauncherSurface,
     actions: List<SomnSettingsAction>,
     selected: Int,
     backdropRendered: Boolean,
@@ -180,7 +183,9 @@ private fun SettingsActionsPanel(
             state = listState
         ) {
             itemsIndexed(actions) { index, action ->
-                val (title, detail) = settingsActionCopy(action, state.backdropSettings)
+                val (title, detail) = settingsActionCopy(
+                    action, state.backdropSettings, state.appsDrawerLayouts[surface]
+                )
                 SelectableAction(
                     index,
                     selected,
@@ -195,9 +200,12 @@ private fun SettingsActionsPanel(
 
 private fun settingsActionCopy(
     action: SomnSettingsAction,
-    settings: BackdropSettings
+    settings: BackdropSettings,
+    drawerLayout: AppsDrawerLayout
 ): Pair<String, String> = when (action) {
     SomnSettingsAction.OPEN_APPLICATIONS -> "OPEN APPLICATIONS" to "Switch this surface"
+    SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> "APPS DRAWER LAYOUT" to
+        "${drawerLayout.title} • Activate to switch this surface"
     SomnSettingsAction.CHOOSE_BACKDROP -> "CHOOSE BACKDROP" to "Select one static image"
     SomnSettingsAction.CLEAR_BACKDROP -> "CLEAR BACKDROP" to
         if (settings.uri == null) "Solid fallback already active" else "Return to solid fallback"

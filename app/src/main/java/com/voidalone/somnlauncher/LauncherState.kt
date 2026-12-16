@@ -121,6 +121,7 @@ fun normalizeSpaceConfiguration(input: SpaceConfigurationInput): SpaceConfigurat
 
 enum class SomnSettingsAction {
     OPEN_APPLICATIONS,
+    CYCLE_APPS_DRAWER_LAYOUT,
     CHOOSE_BACKDROP,
     CLEAR_BACKDROP,
     FOCAL_LEFT,
@@ -136,7 +137,10 @@ internal fun orderedSettingsActions(
     applicationsEnabled: Boolean = true
 ): List<SomnSettingsAction> =
     buildList {
-        if (applicationsEnabled) add(SomnSettingsAction.OPEN_APPLICATIONS)
+        if (applicationsEnabled) {
+            add(SomnSettingsAction.OPEN_APPLICATIONS)
+            add(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT)
+        }
         add(SomnSettingsAction.CHOOSE_BACKDROP)
         add(SomnSettingsAction.CLEAR_BACKDROP)
         add(SomnSettingsAction.FOCAL_LEFT)
@@ -220,6 +224,8 @@ class LauncherState(
     var secondaryTopologyRevision by mutableStateOf(0L)
         private set
     var backdropSettings by mutableStateOf(BackdropSettings())
+        private set
+    internal var appsDrawerLayouts by mutableStateOf(AppsDrawerLayouts())
         private set
     internal var appContextMenu by mutableStateOf<AppContextMenu?>(null)
         private set
@@ -318,6 +324,10 @@ class LauncherState(
 
     fun updateBackdropSettings(settings: BackdropSettings) {
         backdropSettings = mapBackdropPreferences(settings.uri, settings.focalX, settings.focalY)
+    }
+
+    internal fun updateAppsDrawerLayouts(layouts: AppsDrawerLayouts) {
+        appsDrawerLayouts = layouts
     }
 
     internal fun updateAppFolders(folders: List<AppFolder>) {
@@ -526,6 +536,12 @@ class LauncherState(
         if (appFolderPicker?.surface == picker.surface) appFolderPicker = picker
     }
 
+    internal fun touchChooseAppCollection(surface: LauncherSurface, name: String?) {
+        if (space(surface) == SpaceId.APPLICATIONS && activateForTouch(surface)) {
+            chooseAppCollection(surface, name)
+        }
+    }
+
     internal fun chooseAppCollection(surface: LauncherSurface, name: String?) {
         if (name != null && appFolders.none { it.name == name }) return
         dismissAppFolderPicker(surface)
@@ -638,13 +654,11 @@ class LauncherState(
             space != SpaceId.APPLICATIONS
         ) {
             val previous = current.applications
-            val restored = if (previous.folderSearch != null) {
-                previous.leaveFolderSearch().let { it.reconcile(applicationsCatalog(it)) }
-            } else previous
-            restored.copy(
+            // A detour through Settings to change the drawer layout keeps the same results.
+            previous.copy(
                 pendingImeRequestRevision = null,
                 searchEditingRequested = false,
-                navigationRequest = restored.navigationRequest
+                navigationRequest = previous.navigationRequest
                     .takeUnless { it is ApplicationsNavigationRequest.ResetToTop }
             )
         } else {
@@ -853,13 +867,13 @@ class LauncherState(
     }
 
     private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) {
-        if (space != SpaceId.APPLICATIONS) return
         val current = surfaceState(surface)
+        if (space != SpaceId.APPLICATIONS && current.applications.folderSearch == null) return
         val applications = current.applications.leaveFolderSearch()
-        updateSurface(
-            surface,
-            current.copy(applications = applications.normalizeLanding(applicationsCatalog(applications)))
-        )
+        val catalog = applicationsCatalog(applications)
+        val next = if (space == SpaceId.APPLICATIONS) applications.normalizeLanding(catalog)
+            else applications.reconcile(catalog)
+        updateSurface(surface, current.copy(applications = next))
     }
 
     private fun LauncherSurface.label(): String =

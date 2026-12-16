@@ -12,6 +12,36 @@ import org.junit.Test
 
 class LauncherStateTest {
     @Test
+    fun appsDrawerLayoutIsPerSurfaceAndKeepsFolderSearchAcrossSettingsDetour() {
+        val state = activeSecondaryState()
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.showApps(listOf(alpha, beta))
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.updateAppFolders(listOf(AppFolder("Tools", setOf(beta.componentKey))))
+        state.touchChooseAppCollection(bottom, "Tools")
+        state.touchSearch(bottom)
+        state.updateApplicationsQuery(bottom, "alpha")
+        state.touchSelect(bottom, alpha.componentKey)
+        val before = state.applicationsState(bottom)
+
+        state.changeSpace(bottom, 1) // Ambient sits between Apps and Settings on secondary.
+        state.changeSpace(bottom, 1)
+        assertEquals(SpaceId.SETTINGS, state.space(bottom))
+        state.updateAppsDrawerLayouts(
+            AppsDrawerLayouts(secondary = AppsDrawerLayout.fromStableId("rail_list"))
+        )
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+
+        assertEquals(AppsDrawerLayout.CURRENT, state.appsDrawerLayouts[LauncherSurface.PRIMARY])
+        assertEquals(AppsDrawerLayout.RAIL_LIST, state.appsDrawerLayouts[bottom])
+        assertEquals(before, state.applicationsState(bottom))
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, bottom, LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE)
+        assertEquals(listOf(beta), state.projectedApps(bottom))
+    }
+
+    @Test
     fun folderChoicesAreLocalAndCatalogChangesKeepEmptyFoldersBrowsable() {
         val state = activeSecondaryState()
         val top = LauncherSurface.PRIMARY
@@ -376,6 +406,10 @@ class LauncherStateTest {
 
         assertFalse(
             SomnSettingsAction.OPEN_APPLICATIONS in
+                state.settingsActions(LauncherSurface.PRIMARY)
+        )
+        assertFalse(
+            SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT in
                 state.settingsActions(LauncherSurface.PRIMARY)
         )
     }
@@ -849,13 +883,13 @@ class LauncherStateTest {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(8, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(9, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(9, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(10, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
 

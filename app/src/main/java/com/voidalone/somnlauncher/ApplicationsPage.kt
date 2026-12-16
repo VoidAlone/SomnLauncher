@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,8 +43,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 
@@ -72,9 +76,13 @@ internal fun ApplicationsPage(
     val projectedApps = state.projectedApps(surface)
     val configuration = LocalConfiguration.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val drawerLayout = state.appsDrawerLayouts[surface]
+        val showRail = drawerLayout == AppsDrawerLayout.RAIL_LIST && maxWidth >= 320.dp
         val showSidePane = maxWidth >= SomnDensityTokens.WideBreakpoint
         val compact = maxHeight < SomnDensityTokens.CompactHeightBreakpoint
         val layoutIdentity = listOf(
+            drawerLayout,
+            showRail,
             maxWidth,
             maxHeight,
             configuration.orientation,
@@ -107,31 +115,114 @@ internal fun ApplicationsPage(
                 menuOpen = menuOpen
             )
         }
-        val onOptions = { state.toggleAppContextMenu(surface) }
-        if (showSidePane) {
-            Row(
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
-            ) {
-                list(Modifier.weight(1.6f).fillMaxHeight())
-                SelectionPane(
-                    state,
-                    surface,
-                    Modifier.weight(1f).fillMaxHeight(),
-                    onActivate,
-                    onOptions,
-                    onToggleFocus
-                )
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
-            ) {
-                list(Modifier.weight(1f).fillMaxWidth())
-                CompactSelectionBar(state, surface, onActivate, onOptions)
+        AppsListPresentation(
+            state = state,
+            surface = surface,
+            showSidePane = showSidePane,
+            onActivate = onActivate,
+            onOptions = { state.toggleAppContextMenu(surface) },
+            onToggleFocus = onToggleFocus
+        ) { modifier ->
+            if (showRail) {
+                Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)) {
+                    AppsCollectionRail(state, surface, applications)
+                    list(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                list(modifier)
             }
         }
+    }
+}
+
+/** Both drawer layouts retain the same responsive selection controls. */
+@Composable
+private fun AppsListPresentation(
+    state: LauncherState,
+    surface: LauncherSurface,
+    showSidePane: Boolean,
+    onActivate: () -> Unit,
+    onOptions: () -> Unit,
+    onToggleFocus: () -> Unit,
+    list: @Composable (Modifier) -> Unit
+) {
+    if (showSidePane) {
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
+        ) {
+            list(Modifier.weight(1.6f).fillMaxHeight())
+            SelectionPane(
+                state,
+                surface,
+                Modifier.weight(1f).fillMaxHeight(),
+                onActivate,
+                onOptions,
+                onToggleFocus
+            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
+        ) {
+            list(Modifier.weight(1f).fillMaxWidth())
+            CompactSelectionBar(state, surface, onActivate, onOptions)
+        }
+    }
+}
+
+@Composable
+private fun AppsCollectionRail(
+    state: LauncherState,
+    surface: LauncherSurface,
+    applications: ApplicationsState
+) {
+    val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
+    LazyColumn(
+        Modifier
+            .width(88.dp)
+            .fillMaxHeight()
+            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+            .background(SomnColors.RaisedPanel)
+            .selectableGroup()
+    ) {
+        item {
+            AppsCollectionRailItem("All Apps", activeFolder == null) {
+                state.touchChooseAppCollection(surface, null)
+            }
+        }
+        items(state.appFolders, key = AppFolder::name) { folder ->
+            AppsCollectionRailItem(folder.name, activeFolder == folder.name) {
+                state.touchChooseAppCollection(surface, folder.name)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsCollectionRailItem(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
+            .background(if (selected) SomnSelectionTokens.Background else Color.Transparent)
+            .border(
+                if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
+                if (selected) SomnSelectionTokens.Border else Color.Transparent
+            )
+            .selectable(selected = selected, role = Role.Tab, onClick = onSelect)
+            .padding(SomnSpacing.Compact),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            label,
+            color = if (selected) SomnColors.Accent else SomnColors.ListText,
+            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+            fontSize = SomnTypographyRoles.Metadata.fontSize,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

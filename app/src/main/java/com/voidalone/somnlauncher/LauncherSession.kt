@@ -41,6 +41,7 @@ class LauncherSession(private val application: Application) {
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val backdropPreferences = BackdropPreferencesRepository(application)
     private val folderPreferences = AppFolderPreferences(application)
+    private val appsDrawerLayoutPreferences = AppsDrawerLayoutPreferences(application)
     private val appearanceUpdateMutex = Mutex()
     private val catalogRefreshReasons = linkedSetOf<String>()
     private var automaticRetryAvailable = true
@@ -111,6 +112,20 @@ class LauncherSession(private val application: Application) {
                 Log.e(LAUNCHER_TAG, "event=folders_read_failed", error)
                 state.updateStatus("Couldn't load app folders")
             }.collectLatest(state::updateAppFolders)
+        }
+        processScope.launch {
+            appsDrawerLayoutPreferences.layouts.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=apps_drawer_layout_read_failed", error)
+                state.updateStatus("Couldn't load Apps drawer layouts")
+            }.collectLatest { layouts ->
+                for (surface in LauncherSurface.entries) {
+                    if (layouts[surface] != state.appsDrawerLayouts[surface]) {
+                        applicationsViewportRegistry.invalidateSurface(surface)
+                    }
+                }
+                state.updateAppsDrawerLayouts(layouts)
+            }
         }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
     }
@@ -397,6 +412,14 @@ class LauncherSession(private val application: Application) {
     private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
         when (state.settingsActions(surface).getOrNull(state.selection(surface))) {
             SomnSettingsAction.OPEN_APPLICATIONS -> state.setSpace(surface, SpaceId.APPLICATIONS)
+            SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> processScope.launch {
+                try {
+                    appsDrawerLayoutPreferences.cycle(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=apps_drawer_layout_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save Apps drawer layout")
+                }
+            }
             SomnSettingsAction.CHOOSE_BACKDROP -> {
                 val picker = host as? BackdropPickerOwner
                 if (picker == null) {
