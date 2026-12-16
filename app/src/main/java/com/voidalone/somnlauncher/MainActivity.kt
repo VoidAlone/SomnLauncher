@@ -2,6 +2,7 @@ package com.voidalone.somnlauncher
 
 import android.app.Presentation
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
@@ -53,6 +54,9 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep one alpha-capable surface from startup; page changes only redraw Compose.
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        val wallpaperSupported = supportsSystemWallpaper()
         primaryApplicationsViewportOwner =
             session.applicationsViewportRegistry.registerOwner(LauncherSurface.PRIMARY)
         refreshPrimaryHostRole("create")
@@ -105,7 +109,8 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                     onConsumeImeRequest = {
                         state.consumeApplicationsImeRequest(LauncherSurface.PRIMARY, it)
                     },
-                    onTextInputActiveChanged = { primaryTextInputActive = it }
+                    onTextInputActiveChanged = { primaryTextInputActive = it },
+                    allowSystemWallpaper = wallpaperSupported
                 )
             }
         }
@@ -351,6 +356,7 @@ private class LauncherPresentation(
             applicationsViewportRegistry.registerOwner(LauncherSurface.SECONDARY)
         // Presentation Back is contained like every secondary root; it is never Dialog-cancelled.
         setCancelable(false)
+        // This overlay doesn't own the display's Home task or guarantee a wallpaper surface.
         window?.setBackgroundDrawable(ColorDrawable(0xFF091113.toInt()))
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.decorView?.apply {

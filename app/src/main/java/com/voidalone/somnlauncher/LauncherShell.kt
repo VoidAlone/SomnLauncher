@@ -39,12 +39,13 @@ import kotlinx.coroutines.delay
 internal fun LauncherShell(
     state: LauncherState,
     surface: LauncherSurface,
+    allowSystemWallpaper: Boolean,
     onSpaceChange: (SpaceId) -> Unit,
     content: @Composable () -> Unit
 ) {
     val space = state.space(surface)
     val active = state.logicalFocus == surface
-    SomnBackdrop(state.backdropSettings, space) {
+    SomnBackdrop(state.backdropSettings, space, allowSystemWallpaper) {
         Column(
             Modifier
                 .fillMaxSize()

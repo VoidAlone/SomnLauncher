@@ -24,7 +24,7 @@
             android:launchMode="singleTop"
             android:stateNotNeeded="true"
             android:taskAffinity="${applicationId}.secondaryhome"
-            android:theme="@style/Theme.SomnLauncher"
+            android:theme="@style/Theme.SomnLauncher.HomeWallpaper"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -61,7 +61,7 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
-            android:theme="@style/Theme.SomnLauncher"
+            android:theme="@style/Theme.SomnLauncher.HomeWallpaper"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

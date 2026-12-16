@@ -1,6 +1,8 @@
 package com.voidalone.somnlauncher
 
+import android.app.WallpaperManager
 import android.content.ContentResolver
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -37,16 +39,26 @@ private const val BACKDROP_CACHE_KILOBYTES = 24 * 1024
 
 internal val LocalSomnBackdropRendered = staticCompositionLocalOf { false }
 
+internal fun Context.supportsSystemWallpaper(): Boolean = runCatching {
+    getSystemService(WallpaperManager::class.java)?.isWallpaperSupported == true
+}.getOrDefault(false)
+
 @Composable
 internal fun SomnBackdrop(
     settings: BackdropSettings,
     space: SpaceId,
+    allowSystemWallpaper: Boolean,
     content: @Composable () -> Unit
 ) {
+    // A selected image owns the backdrop even while loading or if decoding fails.
+    val showSystemWallpaper = allowSystemWallpaper && settings.uri == null
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(SomnBackdropTokens.OpaqueFallback)
+            .background(
+                if (showSystemWallpaper) SomnBackdropTokens.scrim(space)
+                else SomnBackdropTokens.OpaqueFallback
+            )
     ) {
         val density = LocalDensity.current
         val viewportWidth = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
@@ -65,7 +77,8 @@ internal fun SomnBackdrop(
             }
         }
 
-        bitmap?.let {
+        val customBitmap = bitmap.takeIf { settings.uri != null }
+        customBitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
                 contentDescription = null,
@@ -74,7 +87,7 @@ internal fun SomnBackdrop(
                 alignment = FocalPointAlignment(settings.focalX, settings.focalY)
             )
         }
-        val backdropRendered = bitmap != null
+        val backdropRendered = customBitmap != null
         if (backdropRendered) {
             Box(
                 Modifier
@@ -82,7 +95,7 @@ internal fun SomnBackdrop(
                     .background(SomnBackdropTokens.scrim(space))
             )
         }
-        CompositionLocalProvider(LocalSomnBackdropRendered provides backdropRendered) {
+        CompositionLocalProvider(LocalSomnBackdropRendered provides (backdropRendered || showSystemWallpaper)) {
             content()
         }
     }

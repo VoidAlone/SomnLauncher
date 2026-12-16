@@ -274,3 +274,16 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Touch remains free-scrolling; a layout refresh alone does not bring the old selection back after touch.
 - Apps Left/Right jumps to the adjacent viewport using the fully visible row boundaries, with a center selection and normal end clamping. It uses the measured fixed row geometry and exact scroll offset, with no page UI. Hardware repeats are ignored for these two commands; fast presses before a fresh viewport is published are not queued.
 - Debug build and unit tests passed. Thor feedback confirmed improved Up/Down tracking and Left/Right jumps; some visual ghosting remains during vertical movement.
+
+## Primary Ambient Android wallpaper passthrough
+
+- Without a Somn image selected, native Primary Ambient asks Android to draw its current home wallpaper behind the launcher. The primary window and Compose backdrop let it through with the existing Ambient scrim; Apps, Settings, secondary native, and Presentation remain opaque. Somn images still override the system wallpaper, including the existing solid fallback for image decode failure.
+- Devices without wallpaper support keep the solid Somn canvas. On supported devices Android supplies the default wallpaper or its own fallback if the wallpaper surface is unavailable; Somn does not read wallpaper files or require a new permission.
+- Switching the primary window's pixel format at runtime failed the first Thor check: Android reported its wallpaper surface visible, but Ambient showed stale Apps pixels. The follow-up sets the wallpaper flag in a Primary-only theme and uses one alpha-capable window surface from startup. Thor retest confirmed static wallpaper only on Primary Ambient and no stale Apps overlap after returning to Ambient. A separate Thor check confirmed live wallpaper on Primary Ambient too.
+
+## Android wallpaper on both native Home displays
+
+- Primary and native Secondary Home now let Android wallpaper show through Ambient, Apps, and Settings using the existing page scrims and a stable alpha-capable window from startup. A selected Somn image takes precedence; decode failure or unsupported wallpaper keeps the solid Somn canvas.
+- The secondary compatibility workspace and fallback Presentation stay opaque: neither owns the display's Home task or guarantees a wallpaper layer behind it. Native secondary wallpaper still depends on the OEM providing a wallpaper layer for that display; the public wallpaper support check is not per-display.
+- Thor retest confirmed the top display shows the selected live wallpaper and the lower display uses SystemUI's static wallpaper service. It initially showed the built-in wallpaper, then showed a user-selected static image while the top continued playing the live wallpaper.
+- Expanded behavior built and installed successfully; tested visually on the Thor.

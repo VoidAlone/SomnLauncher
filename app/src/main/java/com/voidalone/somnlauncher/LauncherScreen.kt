@@ -23,12 +23,14 @@ fun LauncherScreen(
     onApplicationsQueryChange: (String) -> Unit,
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
-    onTextInputActiveChanged: (Boolean) -> Unit
+    onTextInputActiveChanged: (Boolean) -> Unit,
+    allowSystemWallpaper: Boolean = false
 ) {
     val applicationsListState = rememberLazyListState()
     LauncherShell(
         state = state,
         surface = surface,
+        allowSystemWallpaper = allowSystemWallpaper,
         onSpaceChange = onSpaceChange
     ) {
         when (state.space(surface)) {

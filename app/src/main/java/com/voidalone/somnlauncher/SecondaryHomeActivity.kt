@@ -1,6 +1,7 @@
 package com.voidalone.somnlauncher
 
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
@@ -48,6 +49,10 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!validateAndRegisterSecondaryActivity()) return
+        val nativeHome = secondaryRole == SecondaryActivityRole.NATIVE_SECONDARY_HOME
+        // As on Primary, never switch the surface format when a page or backdrop changes.
+        if (nativeHome) window.setFormat(PixelFormat.TRANSLUCENT)
+        val wallpaperSupported = nativeHome && supportsSystemWallpaper()
         val viewportOwner = session.applicationsViewportRegistry.registerOwner(
             LauncherSurface.SECONDARY
         ).also {
@@ -96,7 +101,8 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                     onConsumeImeRequest = {
                         state.consumeApplicationsImeRequest(LauncherSurface.SECONDARY, it)
                     },
-                    onTextInputActiveChanged = { textInputActive = it }
+                    onTextInputActiveChanged = { textInputActive = it },
+                    allowSystemWallpaper = wallpaperSupported
                 )
             }
         }
