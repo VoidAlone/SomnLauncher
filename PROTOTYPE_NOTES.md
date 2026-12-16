@@ -310,7 +310,7 @@ Package IDs shown in dated sections before the permanent identity migration are 
 ## Apps drawer layout A/B
 
 - In Settings, activate **Apps Drawer Layout** to switch that logical surface between **Current** (default, unchanged List + Inspector/compact bar) and **Rail + List**. The latter adds a touch-scrollable collection rail with **All Apps** and manual folders beside the same list. Below 320 dp of Apps content width it uses Current's arrangement without changing the saved choice.
-- Layout IDs (`current`, `rail_list`) persist separately for primary and secondary in the existing DataStore. Both use the same search, selection, and app actions. **Folders / Start** still opens the collection overlay in either layout, even with no folders. The rail adds no controller bindings.
+- Layout IDs (`current`, `rail_list`) persist separately for primary and secondary in the existing DataStore. Both use the same search, selection, and app actions. **Folders / Start** still opens the collection overlay in either layout, even with no folders. The rail has no layout-specific controller bindings.
 - Selection, collection, and query survive a trip to Settings, including a temporary global search started from a folder. Back and Home still unwind search as before. Viewport measurements are refreshed for the selected layout.
 - Debug build and unit tests passed, including the Settings round-trip. Layout switching worked in a Thor trial.
 
@@ -346,3 +346,21 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Native Home and ordinary Somn activity windows use their logical display's setting. The fallback Presentation can save Bottom's preference but doesn't control the display's bars. Requests are made on attach/preference changes, not on focus, IME, or transient bar visibility changes. Android/OEM policy can retain bars or provide no controllable bars on the secondary display. Other apps keep their own policy.
 - Layout uses the actual space the window provides. On Android 15+ the activity shell also fits live visible insets, including the IME; changes to Apps constraints refresh the existing viewport measurements without clearing selection, collection, query, or lazy scroll state.
 - Debug build and unit tests passed. Thor feedback confirmed that immersive mode looks and behaves well in initial use. Broader checks remain for restart/panel wake, IME and edge-swipe behavior, return from another app, wallpaper, and fallback hosts.
+
+## Soft Apps grid polish
+
+- In Soft’s Rail + Grid only, larger icons use the space freed by proportional, single-line ellipsized labels. Grid column thresholds, padding and spacing are unchanged; exact tile height can vary with font metrics and scaling.
+- The results frame has a subtler outline and an idle search has none. Search focus and selected tile contrast are unchanged. Terminal and both list presets retain their prior styling.
+- The debug build installed successfully. Thor before/after captures retained seven columns on the top display and showed a partial fourth row after the polish.
+
+## Apps collection cycling
+
+- A discrete L2/R2 press wraps backward/forward through All Apps and the existing folder order on the logically focused Apps surface only. It uses the same collection-selection rules as touch: a switch exits the query and returns to results; temporary global search results count as All Apps for cycling. No change with only All Apps, while an editor is active, or while app options or the folder picker is open.
+- The user verified folder cycling on Thor in Xbox and Switch modes. Only initial trigger key-downs cycle; no motion handling, keyboard shortcut, or touch gesture was added.
+- Visible collection rails show only tappable All Apps and folder entries; Current and width-fallback layouts retain the **Folders** results button. Start still opens the picker and L2/R2 still cycle collections.
+- The debug build installed successfully; Thor feedback confirmed the reduced rail chrome and folder cycling.
+
+## Controls reference
+
+- **Settings → Controls** is a read-only shortcut reference on each display. Scroll by touch/mouse or move down/up with the D-pad or keyboard. **Back to Settings**, B/Esc, or Android Back closes the reference without changing the selected Settings action. Home or leaving the space clears it.
+- Entries were checked against the current input and app pointer handlers. Debug build and unit tests passed, including Settings ordering and local unwind/reset. The smaller Thor viewport remains a useful manual check.

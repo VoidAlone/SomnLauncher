@@ -116,6 +116,82 @@ class LauncherStateTest {
     }
 
     @Test
+    fun collectionCycleWrapsInUiOrderOnlyOnTheFocusedAppsSurface() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.showApps(listOf(alpha, beta))
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.updateAppFolders(listOf(
+            AppFolder("Utilities", setOf(beta.componentKey)),
+            AppFolder("Empty", emptySet())
+        ))
+        state.updateApplicationsQuery(top, "alpha")
+        state.updateApplicationsQuery(bottom, "alpha")
+        val topBefore = state.applicationsState(top)
+        state.toggleLogicalFocus()
+
+        state.cycleAppCollection(1)
+        assertEquals("Utilities", state.applicationsState(bottom).folderName)
+        assertEquals("", state.applicationsState(bottom).query)
+        assertSame(beta, state.selectedApp(bottom))
+        state.cycleAppCollection(1)
+        assertEquals("Empty", state.applicationsState(bottom).folderName)
+        assertNull(state.selectedApp(bottom))
+        state.cycleAppCollection(1)
+        assertNull(state.applicationsState(bottom).folderName)
+        state.cycleAppCollection(-1)
+        assertEquals("Empty", state.applicationsState(bottom).folderName)
+        assertTrue(state.toggleApplicationsSearch())
+        state.updateApplicationsQuery(bottom, "alpha")
+        state.navigate(LauncherCommand.DOWN, bottom)
+        state.cycleAppCollection(1)
+        assertEquals("Utilities", state.applicationsState(bottom).folderName)
+        assertEquals("", state.applicationsState(bottom).query)
+        assertNull(state.applicationsState(bottom).folderSearch)
+        assertEquals(topBefore, state.applicationsState(top))
+        assertEquals(bottom, state.logicalFocus)
+
+        state.setSpace(bottom, SpaceId.SETTINGS)
+        state.cycleAppCollection(1)
+        assertEquals("Utilities", state.applicationsState(bottom).folderName)
+        assertEquals(topBefore, state.applicationsState(top))
+    }
+
+    @Test
+    fun collectionCycleLeavesEditorOverlaysAndAnOnlyCollectionAlone() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val app = testApp("Alpha")
+        state.showApps(listOf(app))
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(surface, "alpha")
+        val allApps = state.applicationsState(surface)
+        state.cycleAppCollection(1)
+        assertEquals(allApps, state.applicationsState(surface))
+        state.updateAppFolders(listOf(AppFolder("Tools", setOf(app.componentKey))))
+
+        assertTrue(state.toggleApplicationsSearch())
+        val editing = state.applicationsState(surface)
+        state.cycleAppCollection(1)
+        assertEquals(editing, state.applicationsState(surface))
+        assertFalse(state.toggleApplicationsSearch())
+        state.toggleAppContextMenu()
+        state.cycleAppCollection(1)
+        assertNull(state.applicationsState(surface).folderName)
+        assertSame(app, state.appContextMenu?.app)
+        state.dismissAppContextMenu(surface)
+        state.browseAppFolders()
+        val picker = checkNotNull(state.appFolderPicker)
+        state.cycleAppCollection(-1)
+        assertNull(state.applicationsState(surface).folderName)
+        assertSame(picker, state.appFolderPicker)
+    }
+
+    @Test
     fun folderSearchIsGlobalAndRestoresPreviousFolderSelectionOnXOrBack() {
         val state = LauncherState()
         val surface = LauncherSurface.PRIMARY
@@ -952,14 +1028,60 @@ class LauncherStateTest {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(12, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(13, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(13, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(14, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
+    }
+
+    @Test
+    fun controlsBackUnwindsOnTargetSurfaceAndKeepsSettingsSelection() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        state.setSpace(top, SpaceId.SETTINGS)
+        state.setSpace(bottom, SpaceId.SETTINGS)
+        state.select(bottom, 3)
+        state.openControls(top)
+        state.openControls(bottom)
+        state.activate(bottom)
+        state.navigate(LauncherCommand.DOWN)
+
+        assertEquals(1, state.surfaceState(bottom).controlsRow)
+        val semantic = state.handleBack(BackOrigin.SEMANTIC_INPUT, top, LauncherHostRole.PRIMARY_APP_FALLBACK)
+        assertEquals(BackResult(bottom, BackOutcome.LOCAL_UNWIND, false), semantic)
+        assertNull(state.surfaceState(bottom).controlsRow)
+        assertEquals(SpaceId.SETTINGS, state.space(bottom))
+        assertEquals(3, state.selection(bottom))
+        assertEquals(0, state.surfaceState(top).controlsRow)
+
+        val android = state.handleBack(BackOrigin.ANDROID_SYSTEM, top, LauncherHostRole.PRIMARY_APP_FALLBACK)
+        assertEquals(BackResult(top, BackOutcome.LOCAL_UNWIND, false), android)
+        assertNull(state.surfaceState(top).controlsRow)
+    }
+
+    @Test
+    fun controlsResetsAfterSpaceChangeAndHomeEvenWhenSettingsIsHome() {
+        val state = LauncherState(
+            primaryConfigurationInput = SpaceConfigurationInput(
+                listOf("applications", "settings"),
+                "settings"
+            )
+        )
+        val top = LauncherSurface.PRIMARY
+        state.openControls(top)
+        state.changeSpace(top, -1)
+        state.changeSpace(top, 1)
+        assertNull(state.surfaceState(top).controlsRow)
+
+        state.openControls(top)
+        state.handleHome(top)
+        assertEquals(SpaceId.SETTINGS, state.space(top))
+        assertNull(state.surfaceState(top).controlsRow)
     }
 
     @Test

@@ -81,6 +81,8 @@ internal fun ApplicationsPage(
     val configuration = LocalConfiguration.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val drawerLayout = state.appsDrawerLayouts[surface]
+        val softGrid = drawerLayout == AppsDrawerLayout.RAIL_GRID &&
+            state.launcherThemes[surface] == LauncherTheme.SOFT
         val selectionPanel = state.appsSelectionPanels[surface]
         val showRail = drawerLayout != AppsDrawerLayout.CURRENT && maxWidth >= 320.dp
         val wide = maxWidth >= SomnDensityTokens.WideBreakpoint
@@ -101,6 +103,8 @@ internal fun ApplicationsPage(
                 applications = applications,
                 resultCount = projectedApps.size,
                 compact = compact,
+                softGrid = softGrid,
+                showRail = showRail,
                 modifier = modifier,
                 surface = surface,
                 onRetryDiscovery = onRetryDiscovery,
@@ -112,7 +116,7 @@ internal fun ApplicationsPage(
             ) {
                 if (drawerLayout == AppsDrawerLayout.RAIL_GRID) {
                     ApplicationGrid(
-                        state, applicationIconLoader, applications, projectedApps, compact,
+                        state, applicationIconLoader, applications, projectedApps, compact, softGrid,
                         gridState, surface, viewportRegistry, viewportOwner, viewportEnabled,
                         viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
                         layoutIdentity, onAppItemAction
@@ -206,7 +210,7 @@ private fun AppsCollectionRail(
             .then(if (appearance.panelShape != RectangleShape) Modifier.clip(appearance.panelShape) else Modifier)
             .selectableGroup()
     ) {
-        item {
+        item(key = 1) {
             AppsCollectionRailItem("All Apps", activeFolder == null) {
                 state.touchChooseAppCollection(surface, null)
             }
@@ -509,6 +513,8 @@ private fun ApplicationsResultsFrame(
     applications: ApplicationsState,
     resultCount: Int,
     compact: Boolean,
+    softGrid: Boolean,
+    showRail: Boolean,
     modifier: Modifier,
     surface: LauncherSurface,
     onRetryDiscovery: () -> Unit,
@@ -527,54 +533,51 @@ private fun ApplicationsResultsFrame(
             .clip(appearance.panelShape)
             .background(appearance.panel(backdropRendered, alpha))
     } ?: modifier
-    Column(frame.border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)) {
-        val collectionLabel = when {
-            applications.folderSearch != null -> "All Apps (search)"
-            else -> applications.folderName ?: "All Apps"
-        }
+    val frameBorder = if (softGrid) colors.border.copy(alpha = 0.45f) else colors.border
+    Column(frame.border(SomnBorderTokens.StandardWidth, frameBorder, appearance.panelShape)) {
         ApplicationSearch(
             applications = applications,
             resultCount = resultCount,
             totalCount = if (applications.query.isEmpty()) resultCount else state.apps.size,
             compact = compact,
+            softGrid = softGrid,
             onQueryChange = onQueryChange,
             onSearchTouch = onSearchTouch,
             onConsumeImeRequest = onConsumeImeRequest,
             onTextInputActiveChanged = onTextInputActiveChanged,
             inputSuspended = menuOpen
         )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-                .background(colors.raisedPanel)
-                .clickable { state.browseAppFolders(surface) }
-                .padding(
-                    horizontal = SomnSpacing.Panel,
-                    vertical = if (compact) {
-                        SomnDensityTokens.CompactListHeaderVertical
-                    } else {
-                        SomnDensityTokens.ListHeaderVertical
-                    }
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Folders: $collectionLabel",
-                modifier = Modifier.weight(1f),
-                color = colors.accent,
-                fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-                fontSize = SomnTypographyRoles.Metadata.fontSize,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(SomnSpacing.Compact))
-            Text(
-                "START",
-                color = colors.mutedText,
-                fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-                fontSize = SomnTypographyRoles.Metadata.fontSize
-            )
+        if (!showRail) {
+            val collectionLabel = when {
+                applications.folderSearch != null -> "All Apps (search)"
+                else -> applications.folderName ?: "All Apps"
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
+                    .background(colors.raisedPanel)
+                    .clickable { state.browseAppFolders(surface) }
+                    .padding(
+                        horizontal = SomnSpacing.Panel,
+                        vertical = if (compact) {
+                            SomnDensityTokens.CompactListHeaderVertical
+                        } else {
+                            SomnDensityTokens.ListHeaderVertical
+                        }
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Folders: $collectionLabel",
+                    modifier = Modifier.weight(1f),
+                    color = colors.accent,
+                    fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+                    fontSize = SomnTypographyRoles.Metadata.fontSize,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         when {
             state.loading && state.apps.isEmpty() ->
@@ -748,7 +751,7 @@ private fun ApplicationRow(
         ApplicationIcon(
             app = app,
             applicationIconLoader = applicationIconLoader,
-            compact = compact
+            iconSize = SomnApplicationRowTokens.iconSize(compact)
         )
         Spacer(Modifier.width(SomnSpacing.Comfortable))
         Column(Modifier.weight(1f)) {
@@ -778,10 +781,9 @@ private fun ApplicationRow(
 internal fun ApplicationIcon(
     app: LauncherApp,
     applicationIconLoader: ApplicationIconLoader,
-    compact: Boolean
+    iconSize: androidx.compose.ui.unit.Dp
 ) {
     val globalCacheEpoch = applicationIconLoader.globalCacheEpoch
-    val iconSize = SomnApplicationRowTokens.iconSize(compact)
     val targetSizePx = with(LocalDensity.current) { iconSize.roundToPx() }
     val densityDpi = LocalConfiguration.current.densityDpi
     val requestIdentity = applicationIconLoader.requestIdentity(app, targetSizePx, densityDpi)

@@ -8,11 +8,14 @@ P and T remain unbound.
 
 ### Bumpers
 
-Bumpers should cycle through pages/plugins
+L1/R1 cycle launcher spaces.
 
 ### Triggers
 
-Should cycle through page subpages
+L2/R2 step to the previous/next Apps collection on the logically focused surface.
+The order wraps through All Apps and the folders as shown in the picker. Only the
+initial key-down counts; holds and analog values do not cycle. The shortcut is
+inactive while editing search or while app options or the folder picker is open.
 
 ### Select
 

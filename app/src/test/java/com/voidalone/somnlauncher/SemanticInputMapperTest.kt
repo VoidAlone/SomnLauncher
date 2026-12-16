@@ -342,6 +342,35 @@ class SemanticInputMapperTest {
     }
 
     @Test
+    fun discreteTriggersCycleOnlyOnInitialDownInAppsWithoutAnEditor() {
+        val mapper = SemanticInputMapper()
+        for ((keyCode, command) in listOf(
+            KeyEvent.KEYCODE_BUTTON_L2 to LauncherCommand.PREVIOUS_APP_COLLECTION,
+            KeyEvent.KEYCODE_BUTTON_R2 to LauncherCommand.NEXT_APP_COLLECTION
+        )) {
+            val down = RawKeyInput(keyCode, KeyEvent.ACTION_DOWN, 0, 100, InputDevice.SOURCE_GAMEPAD, 7)
+            val input = AndroidKeyNormalizer.normalize(down)
+            assertFalse(mapper.process(input).consume)
+            assertFalse(mapper.process(
+                input, textInputActive = true, applicationsSearchShortcutEnabled = true
+            ).consume)
+            assertNull(mapper.process(
+                AndroidKeyNormalizer.normalize(down.copy(repeatCount = 1)),
+                applicationsSearchShortcutEnabled = true
+            ).command)
+            val press = mapper.process(input, applicationsSearchShortcutEnabled = true)
+            assertEquals(command, press.command)
+            assertTrue(press.consume)
+            val repeat = mapper.process(AndroidKeyNormalizer.normalize(down.copy(repeatCount = 2)))
+            assertNull(repeat.command)
+            assertTrue(repeat.consume)
+            val release = mapper.process(AndroidKeyNormalizer.normalize(down.copy(action = KeyEvent.ACTION_UP)))
+            assertNull(release.command)
+            assertTrue(release.consume)
+        }
+    }
+
+    @Test
     fun appsSearchShortcutsOverrideEditorPassThroughWithoutStealingPlainF() {
         val mapper = SemanticInputMapper()
         val plainF = input(InputControl.KEY_F, origin = InputOrigin.KEYBOARD)
@@ -381,6 +410,8 @@ class SemanticInputMapperTest {
             InputControl.LEFT_BRACKET to LauncherCommand.PREVIOUS_SPACE,
             InputControl.RIGHT_SHOULDER to LauncherCommand.NEXT_SPACE,
             InputControl.RIGHT_BRACKET to LauncherCommand.NEXT_SPACE,
+            InputControl.LEFT_TRIGGER to null,
+            InputControl.RIGHT_TRIGGER to null,
             InputControl.BUTTON_A to LauncherCommand.CONFIRM,
             InputControl.DPAD_CENTER to LauncherCommand.CONFIRM,
             InputControl.ENTER to LauncherCommand.CONFIRM,

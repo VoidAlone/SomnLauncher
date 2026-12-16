@@ -12,6 +12,7 @@ enum class InputControl {
     DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT,
     KEY_W, KEY_S, KEY_A, KEY_D,
     LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_BRACKET, RIGHT_BRACKET,
+    LEFT_TRIGGER, RIGHT_TRIGGER,
     BUTTON_A, DPAD_CENTER, ENTER, SPACE,
     BUTTON_B, BACK, ESCAPE,
     BUTTON_Y, KEY_F, BUTTON_X, KEY_P,
@@ -65,6 +66,8 @@ object AndroidKeyNormalizer {
             KeyEvent.KEYCODE_D -> InputControl.KEY_D
             KeyEvent.KEYCODE_BUTTON_L1 -> InputControl.LEFT_SHOULDER
             KeyEvent.KEYCODE_BUTTON_R1 -> InputControl.RIGHT_SHOULDER
+            KeyEvent.KEYCODE_BUTTON_L2 -> InputControl.LEFT_TRIGGER
+            KeyEvent.KEYCODE_BUTTON_R2 -> InputControl.RIGHT_TRIGGER
             KeyEvent.KEYCODE_LEFT_BRACKET -> InputControl.LEFT_BRACKET
             KeyEvent.KEYCODE_RIGHT_BRACKET -> InputControl.RIGHT_BRACKET
             KeyEvent.KEYCODE_BUTTON_A -> InputControl.BUTTON_A
@@ -229,8 +232,13 @@ class SemanticInputMapper(
         }
         val searchShortcut = input.control == InputControl.BUTTON_X ||
             (input.control == InputControl.KEY_F && input.origin == InputOrigin.KEYBOARD && input.ctrlPressed)
-        if (searchShortcut || input.control == InputControl.BUTTON_START) {
-            if (!applicationsSearchShortcutEnabled) {
+        val collectionShortcut = when (input.control) {
+            InputControl.LEFT_TRIGGER -> LauncherCommand.PREVIOUS_APP_COLLECTION
+            InputControl.RIGHT_TRIGGER -> LauncherCommand.NEXT_APP_COLLECTION
+            else -> null
+        }
+        if (searchShortcut || input.control == InputControl.BUTTON_START || collectionShortcut != null) {
+            if (!applicationsSearchShortcutEnabled || (collectionShortcut != null && textInputActive)) {
                 return SemanticInputResult(null, consume = false, control = input.control)
             }
             val firstDown = input.phase == InputPhase.DOWN && input.repeatCount == 0
@@ -239,7 +247,7 @@ class SemanticInputMapper(
                 when {
                     !firstDown -> null
                     searchShortcut -> LauncherCommand.TOGGLE_APPLICATIONS_SEARCH
-                    else -> LauncherCommand.BROWSE_APP_FOLDERS
+                    else -> collectionShortcut ?: LauncherCommand.BROWSE_APP_FOLDERS
                 },
                 consume = true,
                 control = input.control

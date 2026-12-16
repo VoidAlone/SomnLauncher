@@ -12,6 +12,7 @@ class SettingsActionTest {
                 SomnSettingsAction.OPEN_APPLICATIONS,
                 SomnSettingsAction.CYCLE_APPEARANCE,
                 SomnSettingsAction.TOGGLE_IMMERSIVE,
+                SomnSettingsAction.OPEN_CONTROLS,
                 SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
                 SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
                 SomnSettingsAction.CHOOSE_BACKDROP,
@@ -24,7 +25,7 @@ class SettingsActionTest {
             ),
             orderedSettingsActions(diagnosticsAvailable = false)
         )
-        assertNull(resolveSettingsAction(12, diagnosticsAvailable = false))
+        assertNull(resolveSettingsAction(13, diagnosticsAvailable = false))
     }
 
     @Test
@@ -32,6 +33,14 @@ class SettingsActionTest {
         assertEquals(
             SomnSettingsAction.TOGGLE_IMMERSIVE,
             resolveSettingsAction(1, diagnosticsAvailable = false, applicationsEnabled = false)
+        )
+    }
+
+    @Test
+    fun controlsActionIsAvailableWithoutApplications() {
+        assertEquals(
+            SomnSettingsAction.OPEN_CONTROLS,
+            resolveSettingsAction(2, diagnosticsAvailable = false, applicationsEnabled = false)
         )
     }
 

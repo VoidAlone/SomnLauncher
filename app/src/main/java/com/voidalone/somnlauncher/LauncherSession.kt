@@ -343,6 +343,8 @@ class LauncherSession(private val application: Application) {
             }
             LauncherCommand.CONTEXT_COMMANDS -> state.toggleAppContextMenu()
             LauncherCommand.BROWSE_APP_FOLDERS -> state.browseAppFolders()
+            LauncherCommand.PREVIOUS_APP_COLLECTION -> state.cycleAppCollection(-1)
+            LauncherCommand.NEXT_APP_COLLECTION -> state.cycleAppCollection(1)
         }
     }
 
@@ -449,8 +451,10 @@ class LauncherSession(private val application: Application) {
     }
 
     private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
+        if (state.surfaceState(surface).controlsRow != null) return
         when (state.settingsActions(surface).getOrNull(state.selection(surface))) {
             SomnSettingsAction.OPEN_APPLICATIONS -> state.setSpace(surface, SpaceId.APPLICATIONS)
+            SomnSettingsAction.OPEN_CONTROLS -> state.openControls(surface)
             SomnSettingsAction.CYCLE_APPEARANCE -> processScope.launch {
                 try {
                     appearancePreferences.cycleTheme(surface)

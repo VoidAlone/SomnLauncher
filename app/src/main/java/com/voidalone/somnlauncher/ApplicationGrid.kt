@@ -28,11 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 
@@ -43,6 +46,7 @@ internal fun ApplicationGrid(
     applications: ApplicationsState,
     projectedApps: List<LauncherApp>,
     compact: Boolean,
+    softGrid: Boolean,
     gridState: LazyGridState,
     surface: LauncherSurface,
     viewportRegistry: ApplicationsViewportRegistry,
@@ -145,7 +149,9 @@ internal fun ApplicationGrid(
         ) {
             items(projectedApps, key = LauncherApp::componentKey) { app ->
                 key(app.user) {
-                    ApplicationTile(app, applicationIconLoader, compact, app.componentKey == selectedKey) {
+                    ApplicationTile(
+                        app, applicationIconLoader, compact, softGrid, app.componentKey == selectedKey
+                    ) {
                         onAppItemAction(app, it)
                     }
                 }
@@ -169,6 +175,7 @@ private fun ApplicationTile(
     app: LauncherApp,
     applicationIconLoader: ApplicationIconLoader,
     compact: Boolean,
+    softGrid: Boolean,
     selected: Boolean,
     onAction: (AppItemAction) -> Unit
 ) {
@@ -188,17 +195,21 @@ private fun ApplicationTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(SomnSpacing.Small)
     ) {
-        ApplicationIcon(app, applicationIconLoader, compact)
+        val rowIconSize = SomnApplicationRowTokens.iconSize(compact)
+        // Spend the space from the second label line on a larger icon.
+        val iconSize = if (softGrid) rowIconSize + 20.dp else rowIconSize
+        ApplicationIcon(app, applicationIconLoader, iconSize)
         Text(
             app.label,
             modifier = Modifier.fillMaxWidth(),
             color = if (selected) colors.primaryText else colors.listText,
-            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
+            fontFamily = if (softGrid) FontFamily.SansSerif else SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            letterSpacing = if (softGrid) 0.sp else TextUnit.Unspecified,
             textAlign = TextAlign.Center,
-            minLines = 2,
-            maxLines = 2,
+            minLines = if (softGrid) 1 else 2,
+            maxLines = if (softGrid) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
     }

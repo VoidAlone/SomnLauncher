@@ -123,6 +123,7 @@ enum class SomnSettingsAction {
     OPEN_APPLICATIONS,
     CYCLE_APPEARANCE,
     TOGGLE_IMMERSIVE,
+    OPEN_CONTROLS,
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
     CHOOSE_BACKDROP,
@@ -143,6 +144,7 @@ internal fun orderedSettingsActions(
         if (applicationsEnabled) add(SomnSettingsAction.OPEN_APPLICATIONS)
         add(SomnSettingsAction.CYCLE_APPEARANCE)
         add(SomnSettingsAction.TOGGLE_IMMERSIVE)
+        add(SomnSettingsAction.OPEN_CONTROLS)
         if (applicationsEnabled) {
             add(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT)
             add(SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL)
@@ -167,7 +169,8 @@ internal fun resolveSettingsAction(
 data class SurfaceState(
     val currentSpace: SpaceId,
     val applications: ApplicationsState = ApplicationsState(),
-    val settingsSelection: Int = 0
+    val settingsSelection: Int = 0,
+    val controlsRow: Int? = null
 )
 
 enum class ApplicationsConfirmResult { LAUNCH_SELECTED, IME_REQUESTED, NOTHING_SELECTED }
@@ -195,6 +198,7 @@ internal data class AppContextRequest(
 enum class LauncherCommand {
     UP, DOWN, LEFT, RIGHT, CONFIRM, BACK,
     PREVIOUS_SPACE, NEXT_SPACE,
+    PREVIOUS_APP_COLLECTION, NEXT_APP_COLLECTION,
     TOGGLE_LOGICAL_FOCUS, TOGGLE_APPLICATIONS_SEARCH, CONTEXT_COMMANDS, BROWSE_APP_FOLDERS
 }
 
@@ -427,8 +431,22 @@ class LauncherState(
 
     fun touchSelectSetting(surface: LauncherSurface, index: Int): Boolean {
         if (!activateForTouch(surface)) return false
-        if (space(surface) != SpaceId.SETTINGS) return false
+        if (space(surface) != SpaceId.SETTINGS || surfaceState(surface).controlsRow != null) return false
         select(surface, index)
+        return true
+    }
+
+    internal fun openControls(surface: LauncherSurface) {
+        val current = surfaceState(surface)
+        if (current.currentSpace == SpaceId.SETTINGS) {
+            updateSurface(surface, current.copy(controlsRow = 0))
+        }
+    }
+
+    internal fun closeControls(surface: LauncherSurface): Boolean {
+        val current = surfaceState(surface)
+        if (current.controlsRow == null) return false
+        updateSurface(surface, current.copy(controlsRow = null))
         return true
     }
 
@@ -588,6 +606,21 @@ class LauncherState(
         }
     }
 
+    internal fun cycleAppCollection(delta: Int) {
+        val surface = logicalFocus
+        if (space(surface) != SpaceId.APPLICATIONS || appFolders.isEmpty() ||
+            appContextMenu != null || appFolderPicker != null
+        ) return
+        val applications = applicationsState(surface)
+        if (applications.searchEditingRequested) return
+
+        // Match the rail: temporary global results count as All Apps (index zero).
+        val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
+        val current = appFolders.indexOfFirst { it.name == activeFolder } + 1
+        val next = (current + delta).mod(appFolders.size + 1)
+        chooseAppCollection(surface, appFolders.getOrNull(next - 1)?.name)
+    }
+
     internal fun chooseAppCollection(surface: LauncherSurface, name: String?) {
         if (name != null && appFolders.none { it.name == name }) return
         dismissAppFolderPicker(surface)
@@ -712,7 +745,11 @@ class LauncherState(
         }
         updateSurface(
             surface,
-            current.copy(currentSpace = space, applications = applications)
+            current.copy(
+                currentSpace = space,
+                applications = applications,
+                controlsRow = current.controlsRow.takeIf { space == SpaceId.SETTINGS }
+            )
         )
         return true
     }
@@ -727,6 +764,7 @@ class LauncherState(
         if (!activate(surface)) return
         dismissAppContextMenu(surface)
         dismissAppFolderPicker(surface)
+        closeControls(surface)
         val anchor = spaceConfiguration(surface).anchor
         val moved = space(surface) != anchor
         if (moved) {
@@ -763,6 +801,13 @@ class LauncherState(
             LauncherCommand.LEFT, LauncherCommand.RIGHT -> return
             else -> return
         }
+        val current = surfaceState(surface)
+        current.controlsRow?.let { row ->
+            updateSurface(surface, current.copy(
+                controlsRow = (row + delta).coerceIn(ControlsShortcut.entries.indices)
+            ))
+            return
+        }
         select(surface, selection(surface) + delta)
     }
 
@@ -788,6 +833,9 @@ class LauncherState(
                     dismissAppFolderPicker(targetSurface)
                 }
             }
+            return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
+        }
+        if (closeControls(targetSurface)) {
             return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
         }
         if (origin == BackOrigin.ANDROID_SYSTEM) activate(receiverSurface)

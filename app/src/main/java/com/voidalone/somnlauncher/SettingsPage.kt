@@ -31,6 +31,13 @@ internal fun SettingsPage(
     activityWindow: Boolean,
     onSelectAndActivate: (Int) -> Unit
 ) {
+    val controlsRow = state.surfaceState(surface).controlsRow
+    if (controlsRow != null) {
+        ControlsPage(controlsRow) {
+            if (state.touchActivate(surface)) state.closeControls(surface)
+        }
+        return
+    }
     val backdropRendered = LocalSomnBackdropRendered.current
     val selected = state.selection(surface)
     val actions = state.settingsActions(surface)
@@ -227,6 +234,7 @@ private fun settingsActionCopy(
         immersive -> "On • Swipe an edge to show Android bars"
         else -> "Off • Hide Android bars on this display"
     }
+    SomnSettingsAction.OPEN_CONTROLS -> "CONTROLS" to "Controller, keyboard, and touch shortcuts"
     SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> "APPS DRAWER LAYOUT" to
         "${drawerLayout.title} • Activate to switch this surface"
     SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> "APPS SELECTION PANEL" to

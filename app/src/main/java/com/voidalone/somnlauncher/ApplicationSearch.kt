@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,6 +36,7 @@ internal fun ApplicationSearch(
     resultCount: Int,
     totalCount: Int,
     compact: Boolean,
+    softGrid: Boolean,
     onQueryChange: (String) -> Unit,
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
@@ -78,7 +80,11 @@ internal fun ApplicationSearch(
             )
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (searchTargeted) colors.focusBorder else colors.border,
+                when {
+                    searchTargeted -> colors.focusBorder
+                    softGrid -> Color.Transparent
+                    else -> colors.border
+                },
                 appearance.itemShape
             )
             .pointerInput(onSearchTouch) {
