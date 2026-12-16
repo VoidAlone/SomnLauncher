@@ -1140,13 +1140,13 @@ class LauncherStateTest {
         )
 
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
         assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
 
         assertTrue(state.activate(LauncherSurface.SECONDARY))
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
-        assertEquals(apps[7].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
     }
 
     @Test
@@ -1243,9 +1243,12 @@ class LauncherStateTest {
         registry.activate(LauncherSurface.PRIMARY, owner)
 
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[4].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
         assertEquals(null, registry.current(LauncherSurface.PRIMARY, identity))
-        val request = state.applicationsState(LauncherSurface.PRIMARY).navigationRequest
+        val request = state.applicationsState(LauncherSurface.PRIMARY)
+            .navigationRequest as ApplicationsNavigationRequest.LandViewport
+        assertEquals(ApplicationsViewportLanding(1, 0, apps[1].componentKey), request.landing)
+        assertEquals(generation, request.generation)
 
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
         assertEquals(request, state.applicationsState(LauncherSurface.PRIMARY).navigationRequest)
@@ -1254,12 +1257,12 @@ class LauncherStateTest {
             LauncherSurface.PRIMARY,
             owner,
             viewport.copy(visibleRows = viewport.visibleRows.map { row ->
-                row.copy(componentKey = identity.componentKeys[row.index + 3], index = row.index + 3)
+                row.copy(componentKey = identity.componentKeys[row.index + 1], index = row.index + 1)
             }),
             generation
         )
         navigateFromLogicalFocus(state, LauncherCommand.LEFT, registry)
-        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
     }
 
     @Test

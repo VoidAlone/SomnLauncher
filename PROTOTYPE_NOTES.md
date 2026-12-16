@@ -320,3 +320,8 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The grid uses its own scroll position. D-pad Left/Right moves within a row and can repeat; Up/Down moves one row and clamps to the last tile when the last row is short. X opens Search, and Down returns from Search to results. Controller moves reveal the selected tile; touch may scroll away from it. Back follows the existing unwind order and requests the absolute top when it reaches the results, even if the first tile was already selected.
 - Controller grid moves wait for current geometry from the focused logical display, not the input source. A press before that display finishes measuring is ignored, not queued. Both list layouts retain their existing navigation and repeat filtering.
 - Debug build and unit tests passed, including preset cycling, grid edges, logical-focus geometry, stale evidence, repeat filtering, and Back-to-top. User feedback confirmed the grid worked well in a Thor trial.
+
+## Apps list half-screen jumps
+
+- In Current and Rail + List, each Left/Right press moves by half the fully visible rows, rounded down with a one-row minimum. Selection and scroll move together to keep the highlight at the same height until an end clamps the scroll. If touch left the selection offscreen, the jump starts from the viewport midpoint instead. A clamped viewport that cannot move remains a no-op.
+- Grid, Up/Down, and list repeat and touch/fling gating are unchanged. Debug build and unit tests passed; the current jump distance was retained after Thor feedback.

@@ -9,7 +9,7 @@ class ApplicationsViewportNavigationTest {
     private val projection = identity(10)
 
     @Test
-    fun viewportJumpsUseVisibleEdgesRatherThanSelection() {
+    fun viewportJumpsMoveByHalfTheFullRowsAndKeepSelectionAtItsHeight() {
         val longer = identity(15)
         val complete = observation(
             longer,
@@ -25,16 +25,35 @@ class ApplicationsViewportNavigationTest {
         )
 
         assertEquals(
-            ApplicationsViewportLanding(6, 0, "app-8"),
+            ApplicationsViewportLanding(4, 0, "app-4"),
             applicationsViewportLanding(longer, complete, "app-2", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            ApplicationsViewportLanding(9, 0, "app-11"),
+            ApplicationsViewportLanding(6, 5, "app-7"),
             applicationsViewportLanding(longer, partialEdges, "app-6", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            ApplicationsViewportLanding(1, 8, "app-3"),
+            ApplicationsViewportLanding(4, 5, "app-7"),
             applicationsViewportLanding(longer, partialEdges, "app-8", ApplicationsViewportDirection.LEFT)
+        )
+        assertEquals(
+            ApplicationsViewportLanding(6, 5, "app-10"),
+            applicationsViewportLanding(longer, partialEdges, "app-9", ApplicationsViewportDirection.RIGHT)
+        )
+    }
+
+    @Test
+    fun offscreenSelectionJumpsFromViewportMidpointInEitherDirection() {
+        val viewport = observation(
+            projection, 0, 40, rows(3 to 0, 4 to 10, 5 to 20, 6 to 30)
+        )
+        assertEquals(
+            ApplicationsViewportLanding(5, 0, "app-7"),
+            applicationsViewportLanding(projection, viewport, "app-0", ApplicationsViewportDirection.RIGHT)
+        )
+        assertEquals(
+            ApplicationsViewportLanding(1, 0, "app-3"),
+            applicationsViewportLanding(projection, viewport, "app-9", ApplicationsViewportDirection.LEFT)
         )
     }
 
@@ -54,7 +73,7 @@ class ApplicationsViewportNavigationTest {
         )
 
         assertEquals(
-            ApplicationsViewportLanding(5, 0, "app-5"),
+            ApplicationsViewportLanding(5, 5, "app-5"),
             applicationsViewportLanding(
                 projection,
                 oversized,
@@ -84,22 +103,28 @@ class ApplicationsViewportNavigationTest {
     fun viewportLandingClampsAtBothEndsAndRequiresSelection() {
         val short = identity(2)
         val shortViewport = observation(short, 0, 50, rows(0 to 0, 1 to 10))
-        val viewport = observation(projection, 0, 35, rows(5 to 0, 6 to 10, 7 to 20, 8 to 30))
+        val viewport = observation(projection, 0, 35, rows(6 to 0, 7 to 10, 8 to 20, 9 to 30))
         val end = observation(projection, 0, 35, rows(6 to -5, 7 to 5, 8 to 15, 9 to 25))
         val nearStart = observation(projection, 0, 35, rows(0 to -5, 1 to 5, 2 to 15, 3 to 25))
         assertNull(
             applicationsViewportLanding(short, shortViewport, "app-0", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            ApplicationsViewportLanding(6, 5, "app-8"),
-            applicationsViewportLanding(projection, viewport, "app-5", ApplicationsViewportDirection.RIGHT)
+            ApplicationsViewportLanding(6, 5, "app-9"),
+            applicationsViewportLanding(projection, viewport, "app-9", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            ApplicationsViewportLanding(0, 0, "app-1"),
+            ApplicationsViewportLanding(0, 0, "app-0"),
             applicationsViewportLanding(projection, nearStart, "app-1", ApplicationsViewportDirection.LEFT)
         )
         assertNull(
             applicationsViewportLanding(projection, end, "app-8", ApplicationsViewportDirection.RIGHT)
+        )
+        assertNull(
+            applicationsViewportLanding(
+                projection, observation(projection, 0, 35, rows(0 to 0, 1 to 10, 2 to 20, 3 to 30)),
+                "app-1", ApplicationsViewportDirection.LEFT
+            )
         )
         assertNull(
             applicationsViewportLanding(projection, viewport, null, ApplicationsViewportDirection.RIGHT)
@@ -122,7 +147,7 @@ class ApplicationsViewportNavigationTest {
             )
         )
         assertEquals(
-            ApplicationsViewportLanding(1, 0, "omega"),
+            ApplicationsViewportLanding(1, 0, "gamma"),
             applicationsViewportLanding(
                 filtered,
                 viewport,

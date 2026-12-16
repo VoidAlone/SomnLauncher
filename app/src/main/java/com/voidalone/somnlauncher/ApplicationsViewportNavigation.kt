@@ -185,18 +185,19 @@ fun applicationsViewportLanding(
 ): ApplicationsViewportLanding? {
     if (observation == null ||
         observation.projectionIdentity != expectedProjection ||
-        observation.isScrollInProgress ||
-        selectedComponentKey !in expectedProjection.componentKeys
+        observation.isScrollInProgress
     ) {
         return null
     }
+    val selectedIndex = expectedProjection.componentKeys.indexOf(selectedComponentKey)
+    if (selectedIndex < 0) return null
 
     val intersecting = observation.visibleRows.filter { row ->
         rowEnd(row) > observation.viewportStartOffset.toLong() &&
             row.offset < observation.viewportEndOffset
-    }.sortedBy(ApplicationsVisibleRow::index)
-    val first = intersecting.firstOrNull() ?: return null
-    val full = intersecting.filter { row ->
+    }
+    val first = intersecting.minByOrNull(ApplicationsVisibleRow::index) ?: return null
+    val fullRowCount = intersecting.count { row ->
         row.offset >= observation.viewportStartOffset &&
             rowEnd(row) <= observation.viewportEndOffset
     }
@@ -204,20 +205,22 @@ fun applicationsViewportLanding(
     val rowSize = first.size.toLong()
     val extent = observation.viewportExtent.toLong()
     val currentTop = first.index * rowSize + observation.viewportStartOffset - first.offset
-    val requestedTop = when (direction) {
-        ApplicationsViewportDirection.RIGHT -> ((full.lastOrNull() ?: first).index + 1) * rowSize
-        ApplicationsViewportDirection.LEFT ->
-            (full.firstOrNull() ?: intersecting.last()).index * rowSize - extent
-    }
+    val jumpRows = (fullRowCount / 2).coerceAtLeast(1)
+    val deltaRows = if (direction == ApplicationsViewportDirection.RIGHT) jumpRows else -jumpRows
     val lastTop = (expectedProjection.size * rowSize - extent).coerceAtLeast(0)
-    val top = requestedTop.coerceIn(0, lastTop)
+    val top = (currentTop + deltaRows * rowSize).coerceIn(0, lastTop)
     if (top == currentTop) return null
-    val centerIndex = ((top + extent / 2) / rowSize).toInt()
-        .coerceIn(expectedProjection.componentKeys.indices)
+    // A touch scroll can leave the selection behind; then start from the visible midpoint.
+    val anchorIndex = if (intersecting.any { it.index == selectedIndex }) {
+        selectedIndex
+    } else {
+        ((currentTop + extent / 2) / rowSize).toInt()
+    }
+    val destinationIndex = (anchorIndex + deltaRows).coerceIn(expectedProjection.componentKeys.indices)
     return ApplicationsViewportLanding(
         firstVisibleIndex = (top / rowSize).toInt(),
         scrollOffset = (top % rowSize).toInt(),
-        selectedComponentKey = expectedProjection.componentKeys[centerIndex]
+        selectedComponentKey = expectedProjection.componentKeys[destinationIndex]
     )
 }
 
