@@ -119,11 +119,21 @@ fun normalizeSpaceConfiguration(input: SpaceConfigurationInput): SpaceConfigurat
     return SpaceConfiguration(order, requestedAnchor?.takeIf(order::contains) ?: order.first())
 }
 
+enum class SettingsCategory(val title: String) {
+    APPEARANCE("Appearance"),
+    DRAWER("Drawer"),
+    DISPLAY("Display"),
+    CONTROLS("Controls")
+}
+
 enum class SomnSettingsAction {
-    OPEN_APPLICATIONS,
+    OPEN_APPEARANCE,
+    OPEN_DRAWER,
+    OPEN_DISPLAY,
+    OPEN_CONTROLS,
+    BACK_TO_SETTINGS,
     CYCLE_APPEARANCE,
     TOGGLE_IMMERSIVE,
-    OPEN_CONTROLS,
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
     CHOOSE_BACKDROP,
@@ -138,39 +148,46 @@ enum class SomnSettingsAction {
 
 internal fun orderedSettingsActions(
     diagnosticsAvailable: Boolean,
-    applicationsEnabled: Boolean = true
+    applicationsEnabled: Boolean = true,
+    category: SettingsCategory? = null
 ): List<SomnSettingsAction> =
-    buildList {
-        if (applicationsEnabled) add(SomnSettingsAction.OPEN_APPLICATIONS)
-        add(SomnSettingsAction.CYCLE_APPEARANCE)
-        add(SomnSettingsAction.TOGGLE_IMMERSIVE)
-        add(SomnSettingsAction.OPEN_CONTROLS)
-        if (applicationsEnabled) {
-            add(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT)
-            add(SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL)
+    when (category) {
+        null -> buildList {
+            add(SomnSettingsAction.OPEN_APPEARANCE)
+            if (applicationsEnabled) add(SomnSettingsAction.OPEN_DRAWER)
+            add(SomnSettingsAction.OPEN_DISPLAY)
+            add(SomnSettingsAction.OPEN_CONTROLS)
+            if (diagnosticsAvailable) add(SomnSettingsAction.OPEN_DIAGNOSTICS)
         }
-        add(SomnSettingsAction.CHOOSE_BACKDROP)
-        add(SomnSettingsAction.CLEAR_BACKDROP)
-        add(SomnSettingsAction.FOCAL_LEFT)
-        add(SomnSettingsAction.FOCAL_RIGHT)
-        add(SomnSettingsAction.FOCAL_UP)
-        add(SomnSettingsAction.FOCAL_DOWN)
-        add(SomnSettingsAction.RESET_FOCAL)
-        if (diagnosticsAvailable) add(SomnSettingsAction.OPEN_DIAGNOSTICS)
+        SettingsCategory.APPEARANCE -> listOf(
+            SomnSettingsAction.BACK_TO_SETTINGS,
+            SomnSettingsAction.CYCLE_APPEARANCE,
+            SomnSettingsAction.CHOOSE_BACKDROP,
+            SomnSettingsAction.CLEAR_BACKDROP,
+            SomnSettingsAction.FOCAL_LEFT,
+            SomnSettingsAction.FOCAL_RIGHT,
+            SomnSettingsAction.FOCAL_UP,
+            SomnSettingsAction.FOCAL_DOWN,
+            SomnSettingsAction.RESET_FOCAL
+        )
+        SettingsCategory.DRAWER -> listOf(
+            SomnSettingsAction.BACK_TO_SETTINGS,
+            SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
+            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL
+        )
+        SettingsCategory.DISPLAY -> listOf(
+            SomnSettingsAction.BACK_TO_SETTINGS,
+            SomnSettingsAction.TOGGLE_IMMERSIVE
+        )
+        SettingsCategory.CONTROLS -> listOf(SomnSettingsAction.BACK_TO_SETTINGS)
     }
-
-internal fun resolveSettingsAction(
-    index: Int,
-    diagnosticsAvailable: Boolean,
-    applicationsEnabled: Boolean = true
-): SomnSettingsAction? =
-    orderedSettingsActions(diagnosticsAvailable, applicationsEnabled).getOrNull(index)
 
 data class SurfaceState(
     val currentSpace: SpaceId,
     val applications: ApplicationsState = ApplicationsState(),
     val settingsSelection: Int = 0,
-    val controlsRow: Int? = null
+    val settingsCategory: SettingsCategory? = null,
+    val settingsCategorySelection: Int = 1
 )
 
 enum class ApplicationsConfirmResult { LAUNCH_SELECTED, IME_REQUESTED, NOTHING_SELECTED }
@@ -431,22 +448,24 @@ class LauncherState(
 
     fun touchSelectSetting(surface: LauncherSurface, index: Int): Boolean {
         if (!activateForTouch(surface)) return false
-        if (space(surface) != SpaceId.SETTINGS || surfaceState(surface).controlsRow != null) return false
+        if (space(surface) != SpaceId.SETTINGS || index !in settingsActions(surface).indices) return false
         select(surface, index)
         return true
     }
 
-    internal fun openControls(surface: LauncherSurface) {
+    internal fun openSettingsCategory(surface: LauncherSurface, category: SettingsCategory) {
         val current = surfaceState(surface)
-        if (current.currentSpace == SpaceId.SETTINGS) {
-            updateSurface(surface, current.copy(controlsRow = 0))
-        }
+        if (current.currentSpace != SpaceId.SETTINGS || current.settingsCategory != null) return
+        if (category == SettingsCategory.DRAWER &&
+            SpaceId.APPLICATIONS !in spaceConfiguration(surface).order
+        ) return
+        updateSurface(surface, current.copy(settingsCategory = category, settingsCategorySelection = 1))
     }
 
-    internal fun closeControls(surface: LauncherSurface): Boolean {
+    internal fun closeSettingsCategory(surface: LauncherSurface): Boolean {
         val current = surfaceState(surface)
-        if (current.controlsRow == null) return false
-        updateSurface(surface, current.copy(controlsRow = null))
+        if (current.settingsCategory == null) return false
+        updateSurface(surface, current.copy(settingsCategory = null, settingsCategorySelection = 1))
         return true
     }
 
@@ -496,8 +515,12 @@ class LauncherState(
     fun settingsActions(surface: LauncherSurface): List<SomnSettingsAction> =
         orderedSettingsActions(
             diagnosticsAvailable = diagnosticsAvailable,
-            applicationsEnabled = SpaceId.APPLICATIONS in spaceConfiguration(surface).order
+            applicationsEnabled = SpaceId.APPLICATIONS in spaceConfiguration(surface).order,
+            category = surfaceState(surface).settingsCategory
         )
+
+    internal fun selectedSettingsAction(surface: LauncherSurface): SomnSettingsAction? =
+        settingsActions(surface).getOrNull(selection(surface))
 
     fun selection(surface: LauncherSurface): Int {
         val surfaceState = surfaceState(surface)
@@ -506,7 +529,9 @@ class LauncherState(
             SpaceId.APPLICATIONS -> projectedApps(surface).indexOfFirst {
                 it.componentKey == surfaceState.applications.selectedComponentKey
             }.coerceAtLeast(0)
-            SpaceId.SETTINGS -> surfaceState.settingsSelection
+            SpaceId.SETTINGS -> if (surfaceState.settingsCategory == null) {
+                surfaceState.settingsSelection
+            } else surfaceState.settingsCategorySelection
         }
     }
 
@@ -709,7 +734,9 @@ class LauncherState(
         val maximum = when (current.currentSpace) {
             SpaceId.AMBIENT -> return
             SpaceId.APPLICATIONS -> projectedApps(surface).lastIndex
-            SpaceId.SETTINGS -> settingsActions(surface).lastIndex
+            SpaceId.SETTINGS -> if (current.settingsCategory == SettingsCategory.CONTROLS) {
+                ControlsShortcut.entries.size // Index zero is Back; the rest are read-only rows.
+            } else settingsActions(surface).lastIndex
         }
         if (maximum < 0) return
         val safe = index.coerceIn(0, maximum)
@@ -721,7 +748,9 @@ class LauncherState(
                     applicationsCatalog(current.applications)
                 )
             )
-            SpaceId.SETTINGS -> current.copy(settingsSelection = safe)
+            SpaceId.SETTINGS -> if (current.settingsCategory == null) {
+                current.copy(settingsSelection = safe)
+            } else current.copy(settingsCategorySelection = safe)
         })
     }
 
@@ -748,7 +777,8 @@ class LauncherState(
             current.copy(
                 currentSpace = space,
                 applications = applications,
-                controlsRow = current.controlsRow.takeIf { space == SpaceId.SETTINGS }
+                settingsCategory = current.settingsCategory.takeIf { space == SpaceId.SETTINGS },
+                settingsCategorySelection = if (space == SpaceId.SETTINGS) current.settingsCategorySelection else 1
             )
         )
         return true
@@ -764,7 +794,7 @@ class LauncherState(
         if (!activate(surface)) return
         dismissAppContextMenu(surface)
         dismissAppFolderPicker(surface)
-        closeControls(surface)
+        closeSettingsCategory(surface)
         val anchor = spaceConfiguration(surface).anchor
         val moved = space(surface) != anchor
         if (moved) {
@@ -801,13 +831,6 @@ class LauncherState(
             LauncherCommand.LEFT, LauncherCommand.RIGHT -> return
             else -> return
         }
-        val current = surfaceState(surface)
-        current.controlsRow?.let { row ->
-            updateSurface(surface, current.copy(
-                controlsRow = (row + delta).coerceIn(ControlsShortcut.entries.indices)
-            ))
-            return
-        }
         select(surface, selection(surface) + delta)
     }
 
@@ -835,7 +858,7 @@ class LauncherState(
             }
             return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
         }
-        if (closeControls(targetSurface)) {
+        if (closeSettingsCategory(targetSurface)) {
             return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
         }
         if (origin == BackOrigin.ANDROID_SYSTEM) activate(receiverSurface)

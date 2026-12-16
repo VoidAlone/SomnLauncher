@@ -353,6 +353,11 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The results frame has a subtler outline and an idle search has none. Search focus and selected tile contrast are unchanged. Terminal and both list presets retain their prior styling.
 - The debug build installed successfully. Thor before/after captures retained seven columns on the top display and showed a partial fourth row after the polish.
 
+## Soft navigator polish
+
+- Soft removes the permanent focus pill and idle tab fills. An opaque rail and subtle top divider separate it from wallpaper; each display keeps a selected-tab fill. Only the logically focused Soft display adds a bright selected-tab outline, and only while the second Somn surface is interactive. Soft tabs expose their selected state to accessibility.
+- Terminal, tab order, touch-target minimums, and input routing are unchanged. The debug build installed successfully, and Thor feedback favored the lighter Soft navbar. Mixed themes and secondary off/on remain useful checks.
+
 ## Apps collection cycling
 
 - A discrete L2/R2 press wraps backward/forward through All Apps and the existing folder order on the logically focused Apps surface only. It uses the same collection-selection rules as touch: a switch exits the query and returns to results; temporary global search results count as All Apps for cycling. No change with only All Apps, while an editor is active, or while app options or the folder picker is open.
@@ -364,3 +369,9 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 - **Settings → Controls** is a read-only shortcut reference on each display. Scroll by touch/mouse or move down/up with the D-pad or keyboard. **Back to Settings**, B/Esc, or Android Back closes the reference without changing the selected Settings action. Home or leaving the space clears it.
 - Entries were checked against the current input and app pointer handlers. Debug build and unit tests passed, including Settings ordering and local unwind/reset. The smaller Thor viewport remains a useful manual check.
+
+## Settings categories
+
+- Settings now opens to **Appearance** (theme and Somn backdrop/focal point), **Drawer** (layout and selection panel), **Display** (immersive mode and its activity-window compatibility note), and **Controls**. Drawer is omitted when Apps is unavailable on that surface. The Shell State dashboard is gone; the unchanged **Diagnostics** shortcut is offered only in debuggable builds.
+- Lists scroll in a single column. Each category has a visible Back button (Up to select, A/Enter to activate); B/Esc and Android Back also return to the previously selected root row. Category navigation is independent per display and clears on Home or leaving Settings. Preference defaults and storage are unchanged.
+- Debug build and unit tests passed, including category ordering, selection, and unwind. After a Thor comparison, the 600 dp width cap was removed so Settings fills the available width with left-aligned rows on both displays.

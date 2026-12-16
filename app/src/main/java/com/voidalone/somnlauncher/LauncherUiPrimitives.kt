@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 
 @Composable
 internal fun SelectableAction(
@@ -31,14 +33,16 @@ internal fun SelectableAction(
         Modifier
             .fillMaxWidth()
             .padding(top = SomnSpacing.Tight)
+            .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
             .border(
                 SomnBorderTokens.StandardWidth,
                 if (active) colors.focusBorder else colors.border,
                 appearance.itemShape
             )
             .background(if (active) colors.selection else Color.Transparent, appearance.itemShape)
-            .clickable { onSelectAndActivate(index) }
-            .padding(SomnSpacing.Comfortable)
+            .clickable(role = Role.Button) { onSelectAndActivate(index) }
+            .padding(SomnSpacing.Comfortable),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             if (active) "▶ " else "  ",
@@ -59,27 +63,6 @@ internal fun SelectableAction(
                 fontSize = SomnTypographyRoles.CommandHint.fontSize
             )
         }
-    }
-}
-
-@Composable
-internal fun InfoLine(label: String, value: String) {
-    val colors = LocalSomnAppearance.current.colors
-    Row(Modifier.fillMaxWidth().padding(vertical = SomnSpacing.HairlineInset)) {
-        Text(
-            label,
-            color = colors.mutedText,
-            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-            fontSize = SomnTypographyRoles.Metadata.fontSize
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            value,
-            color = colors.primaryText,
-            fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            fontSize = SomnTypographyRoles.Metadata.fontSize
-        )
     }
 }
 
@@ -141,17 +124,3 @@ internal fun ActionLine(
         )
     }
 }
-
-internal fun secondarySurfaceLabel(state: LauncherState): String = when {
-    state.secondaryActivityRole == SecondaryActivityRole.NATIVE_SECONDARY_HOME -> "NATIVE HOME"
-    state.secondaryActivityRole == SecondaryActivityRole.EXPLICIT_WORKSPACE -> "EXPLICIT WORKSPACE"
-    state.fallbackPresentationPresent -> "PRESENTATION FALLBACK"
-    else -> "NOT PRESENT"
-}
-
-internal fun secondaryDisplayLabel(state: LauncherState): String =
-    when (state.secondaryDisplayPowerState) {
-        SecondaryDisplayPowerState.ON -> "ON (${state.secondaryDisplayId ?: "—"})"
-        SecondaryDisplayPowerState.OFF -> "OFF (${state.secondaryDisplayId ?: "—"})"
-        SecondaryDisplayPowerState.UNAVAILABLE -> "UNAVAILABLE"
-    }

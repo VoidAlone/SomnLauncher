@@ -451,10 +451,12 @@ class LauncherSession(private val application: Application) {
     }
 
     private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
-        if (state.surfaceState(surface).controlsRow != null) return
-        when (state.settingsActions(surface).getOrNull(state.selection(surface))) {
-            SomnSettingsAction.OPEN_APPLICATIONS -> state.setSpace(surface, SpaceId.APPLICATIONS)
-            SomnSettingsAction.OPEN_CONTROLS -> state.openControls(surface)
+        when (state.selectedSettingsAction(surface)) {
+            SomnSettingsAction.OPEN_APPEARANCE -> state.openSettingsCategory(surface, SettingsCategory.APPEARANCE)
+            SomnSettingsAction.OPEN_DRAWER -> state.openSettingsCategory(surface, SettingsCategory.DRAWER)
+            SomnSettingsAction.OPEN_DISPLAY -> state.openSettingsCategory(surface, SettingsCategory.DISPLAY)
+            SomnSettingsAction.OPEN_CONTROLS -> state.openSettingsCategory(surface, SettingsCategory.CONTROLS)
+            SomnSettingsAction.BACK_TO_SETTINGS -> state.closeSettingsCategory(surface)
             SomnSettingsAction.CYCLE_APPEARANCE -> processScope.launch {
                 try {
                     appearancePreferences.cycleTheme(surface)
@@ -508,7 +510,7 @@ class LauncherSession(private val application: Application) {
             SomnSettingsAction.FOCAL_DOWN -> adjustFocalPoint(dy = 0.1f)
             SomnSettingsAction.RESET_FOCAL -> setFocalPoint(DEFAULT_FOCAL_POINT, DEFAULT_FOCAL_POINT)
             SomnSettingsAction.OPEN_DIAGNOSTICS -> openDiagnostics()
-            null -> state.updateStatus("Nothing is selected")
+            null -> Unit // Controls reference rows are read-only.
         }
     }
 

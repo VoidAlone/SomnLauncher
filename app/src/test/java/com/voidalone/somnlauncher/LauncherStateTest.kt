@@ -536,7 +536,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun omittedApplicationsIsRemovedFromSettingsActions() {
+    fun omittedApplicationsAlsoOmitsDrawerCategory() {
         val state = LauncherState(
             diagnosticsAvailable = true,
             primaryConfigurationInput = SpaceConfigurationInput(
@@ -545,18 +545,11 @@ class LauncherStateTest {
             )
         )
 
-        assertFalse(
-            SomnSettingsAction.OPEN_APPLICATIONS in
-                state.settingsActions(LauncherSurface.PRIMARY)
-        )
-        assertFalse(
-            SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT in
-                state.settingsActions(LauncherSurface.PRIMARY)
-        )
-        assertFalse(
-            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL in
-                state.settingsActions(LauncherSurface.PRIMARY)
-        )
+        val top = LauncherSurface.PRIMARY
+        state.setSpace(top, SpaceId.SETTINGS)
+        assertFalse(SomnSettingsAction.OPEN_DRAWER in state.settingsActions(top))
+        state.openSettingsCategory(top, SettingsCategory.DRAWER)
+        assertNull(state.surfaceState(top).settingsCategory)
     }
 
     @Test
@@ -1027,45 +1020,47 @@ class LauncherStateTest {
     fun settingsActionCountAndSelectionMatchDiagnosticsAvailability() {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
-        release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(13, release.settingsActions(LauncherSurface.PRIMARY).size)
-        assertEquals(1, release.selection(LauncherSurface.PRIMARY))
+        release.select(LauncherSurface.PRIMARY, 10)
+        assertEquals(4, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(SomnSettingsAction.OPEN_CONTROLS, release.selectedSettingsAction(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
-        debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(14, debug.settingsActions(LauncherSurface.PRIMARY).size)
-        assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
+        debug.select(LauncherSurface.PRIMARY, 10)
+        assertEquals(5, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(SomnSettingsAction.OPEN_DIAGNOSTICS, debug.selectedSettingsAction(LauncherSurface.PRIMARY))
     }
 
     @Test
-    fun controlsBackUnwindsOnTargetSurfaceAndKeepsSettingsSelection() {
+    fun categoryBackUnwindsOnTargetSurfaceAndKeepsSettingsSelection() {
         val state = activeSecondaryState()
         val top = LauncherSurface.PRIMARY
         val bottom = LauncherSurface.SECONDARY
         state.setSpace(top, SpaceId.SETTINGS)
         state.setSpace(bottom, SpaceId.SETTINGS)
         state.select(bottom, 3)
-        state.openControls(top)
-        state.openControls(bottom)
+        state.openSettingsCategory(top, SettingsCategory.APPEARANCE)
+        state.openSettingsCategory(bottom, SettingsCategory.CONTROLS)
         state.activate(bottom)
         state.navigate(LauncherCommand.DOWN)
 
-        assertEquals(1, state.surfaceState(bottom).controlsRow)
+        assertEquals(2, state.selection(bottom))
+        assertNull(state.selectedSettingsAction(bottom)) // The reference row cannot be activated.
         val semantic = state.handleBack(BackOrigin.SEMANTIC_INPUT, top, LauncherHostRole.PRIMARY_APP_FALLBACK)
         assertEquals(BackResult(bottom, BackOutcome.LOCAL_UNWIND, false), semantic)
-        assertNull(state.surfaceState(bottom).controlsRow)
+        assertNull(state.surfaceState(bottom).settingsCategory)
         assertEquals(SpaceId.SETTINGS, state.space(bottom))
         assertEquals(3, state.selection(bottom))
-        assertEquals(0, state.surfaceState(top).controlsRow)
+        assertEquals(SettingsCategory.APPEARANCE, state.surfaceState(top).settingsCategory)
+        assertEquals(SomnSettingsAction.CYCLE_APPEARANCE, state.selectedSettingsAction(top))
 
         val android = state.handleBack(BackOrigin.ANDROID_SYSTEM, top, LauncherHostRole.PRIMARY_APP_FALLBACK)
         assertEquals(BackResult(top, BackOutcome.LOCAL_UNWIND, false), android)
-        assertNull(state.surfaceState(top).controlsRow)
+        assertNull(state.surfaceState(top).settingsCategory)
     }
 
     @Test
-    fun controlsResetsAfterSpaceChangeAndHomeEvenWhenSettingsIsHome() {
+    fun categoryResetsAfterSpaceChangeAndHomeEvenWhenSettingsIsHome() {
         val state = LauncherState(
             primaryConfigurationInput = SpaceConfigurationInput(
                 listOf("applications", "settings"),
@@ -1073,15 +1068,40 @@ class LauncherStateTest {
             )
         )
         val top = LauncherSurface.PRIMARY
-        state.openControls(top)
+        state.select(top, 1)
+        state.openSettingsCategory(top, SettingsCategory.DRAWER)
+        assertEquals(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT, state.selectedSettingsAction(top))
+        state.navigate(LauncherCommand.DOWN)
+        assertEquals(SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL, state.selectedSettingsAction(top))
         state.changeSpace(top, -1)
         state.changeSpace(top, 1)
-        assertNull(state.surfaceState(top).controlsRow)
+        assertNull(state.surfaceState(top).settingsCategory)
+        assertEquals(SomnSettingsAction.OPEN_DRAWER, state.selectedSettingsAction(top))
 
-        state.openControls(top)
+        state.openSettingsCategory(top, SettingsCategory.DRAWER)
+        assertEquals(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT, state.selectedSettingsAction(top))
         state.handleHome(top)
         assertEquals(SpaceId.SETTINGS, state.space(top))
-        assertNull(state.surfaceState(top).controlsRow)
+        assertNull(state.surfaceState(top).settingsCategory)
+        assertEquals(SomnSettingsAction.OPEN_DRAWER, state.selectedSettingsAction(top))
+    }
+
+    @Test
+    fun categoryBackButtonIsSelectableWithNavigationAndTouch() {
+        val state = LauncherState()
+        val top = LauncherSurface.PRIMARY
+        state.setSpace(top, SpaceId.SETTINGS)
+        state.select(top, 2)
+        state.openSettingsCategory(top, SettingsCategory.DISPLAY)
+        assertEquals(SomnSettingsAction.TOGGLE_IMMERSIVE, state.selectedSettingsAction(top))
+        state.navigate(LauncherCommand.UP)
+        assertEquals(SomnSettingsAction.BACK_TO_SETTINGS, state.selectedSettingsAction(top))
+        assertTrue(state.closeSettingsCategory(top))
+        assertEquals(SomnSettingsAction.OPEN_DISPLAY, state.selectedSettingsAction(top))
+
+        state.openSettingsCategory(top, SettingsCategory.DISPLAY)
+        assertTrue(state.touchSelectSetting(top, 0))
+        assertEquals(SomnSettingsAction.BACK_TO_SETTINGS, state.selectedSettingsAction(top))
     }
 
     @Test

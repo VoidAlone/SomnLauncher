@@ -30,8 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +80,7 @@ internal fun LauncherShell(
                         space = space,
                         order = state.spaceConfiguration(surface).order,
                         active = active,
+                        secondaryInteractive = state.secondaryInteractive,
                         onSpaceChange = onSpaceChange
                     )
                 }
@@ -138,48 +143,66 @@ private fun SpatialNavigator(
     space: SpaceId,
     order: List<SpaceId>,
     active: Boolean,
+    secondaryInteractive: Boolean,
     onSpaceChange: (SpaceId) -> Unit
 ) {
     val appearance = LocalSomnAppearance.current
     val colors = appearance.colors
-    val pillShape = appearance.navigatorTabShape
+    val tabShape = appearance.navigatorTabShape
+    val soft = appearance.softNavigator
     Row(
         Modifier
             .fillMaxWidth()
-            .background(colors.raisedPanel, appearance.panelShape)
-            .then(if (appearance.outlineNavigator) {
-                Modifier.border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(if (soft) colors.panel else colors.raisedPanel, appearance.panelShape)
+            .then(if (soft) {
+                Modifier.drawBehind {
+                    val inset = SomnSpacing.Screen.toPx().coerceAtMost(size.width / 2)
+                    val stroke = SomnBorderTokens.StandardWidth.toPx()
+                    drawLine(
+                        colors.border,
+                        start = Offset(inset, stroke / 2),
+                        end = Offset(size.width - inset, stroke / 2),
+                        strokeWidth = stroke
+                    )
+                }
             } else Modifier)
             .padding(horizontal = SomnSpacing.Small),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FocusIndicator(
-            active = active,
-            modifier = Modifier
-                .padding(horizontal = SomnSpacing.Small)
-                .width(SomnSpacing.Section)
-                .height(SomnDensityTokens.ChromeTouchTarget - SomnSpacing.Comfortable)
-        )
+        if (!soft) {
+            FocusIndicator(
+                active = active,
+                modifier = Modifier
+                    .padding(horizontal = SomnSpacing.Small)
+                    .width(SomnSpacing.Section)
+                    .height(SomnDensityTokens.ChromeTouchTarget - SomnSpacing.Comfortable)
+            )
+        }
         order.forEach { tab ->
-            val selected = tab == space
+            val isSelected = tab == space
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
                     .clickable { onSpaceChange(tab) }
+                    .then(if (soft) Modifier.semantics { selected = isSelected } else Modifier)
                     .padding(
                         horizontal = SomnSpacing.Small,
                         vertical = SomnSpacing.Small
                     )
-                    .clip(pillShape)
+                    .clip(tabShape)
                     .background(
-                        if (selected) colors.selection else colors.panel
+                        when {
+                            isSelected -> colors.selection
+                            soft -> Color.Transparent
+                            else -> colors.panel
+                        }
                     )
-                    .then(if (appearance.outlineNavigator && selected) {
+                    .then(if (soft && isSelected && active && secondaryInteractive) {
                         Modifier.border(
                             SomnBorderTokens.StandardWidth,
-                            if (active) colors.focusBorder else colors.enabledActionBorder,
-                            pillShape
+                            colors.focusBorder,
+                            tabShape
                         )
                     } else Modifier),
                 contentAlignment = Alignment.Center
@@ -187,9 +210,9 @@ private fun SpatialNavigator(
                 Text(
                     navigatorLabel(tab),
                     modifier = Modifier.padding(horizontal = SomnSpacing.Compact),
-                    color = if (selected) colors.primaryText else colors.mutedText,
+                    color = if (isSelected) colors.primaryText else colors.mutedText,
                     fontFamily = SomnTypographyRoles.Navigation.fontFamily,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     fontSize = SomnTypographyRoles.Navigation.fontSize,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -217,7 +240,7 @@ private fun FocusIndicator(
             )
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (active) colors.focusBorder.copy(alpha = appearance.focusIndicatorAlpha)
+                if (active) colors.focusBorder.copy(alpha = 0.45f)
                 else colors.border,
                 indicatorShape
             ),
