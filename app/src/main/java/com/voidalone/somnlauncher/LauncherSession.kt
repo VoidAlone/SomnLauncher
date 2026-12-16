@@ -143,6 +143,20 @@ class LauncherSession(private val application: Application) {
             }
         }
         processScope.launch {
+            appsDrawerLayoutPreferences.folderPickerPositions.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=apps_folder_picker_position_read_failed", error)
+                state.updateStatus("Couldn't load folder picker positions")
+            }.collectLatest { positions ->
+                for (surface in LauncherSurface.entries) {
+                    if (positions[surface] != state.appsFolderPickerPositions[surface]) {
+                        applicationsViewportRegistry.invalidateSurface(surface)
+                    }
+                }
+                state.updateAppsFolderPickerPositions(positions)
+            }
+        }
+        processScope.launch {
             appearancePreferences.themes.catch { error ->
                 if (error !is IOException) throw error
                 Log.e(LAUNCHER_TAG, "event=appearance_read_failed", error)
@@ -487,6 +501,14 @@ class LauncherSession(private val application: Application) {
                 } catch (error: IOException) {
                     Log.e(LAUNCHER_TAG, "event=apps_selection_panel_save_failed surface=$surface", error)
                     state.updateStatus("Couldn't save Apps selection panel")
+                }
+            }
+            SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION -> processScope.launch {
+                try {
+                    appsDrawerLayoutPreferences.cycleFolderPickerPosition(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=apps_folder_picker_position_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save folder picker position")
                 }
             }
             SomnSettingsAction.CHOOSE_BACKDROP -> {

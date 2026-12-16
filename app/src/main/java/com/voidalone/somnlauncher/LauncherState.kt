@@ -136,6 +136,7 @@ enum class SomnSettingsAction {
     TOGGLE_IMMERSIVE,
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
+    CYCLE_APPS_FOLDER_PICKER_POSITION,
     CHOOSE_BACKDROP,
     CLEAR_BACKDROP,
     FOCAL_LEFT,
@@ -173,7 +174,8 @@ internal fun orderedSettingsActions(
         SettingsCategory.DRAWER -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
-            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL
+            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
+            SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION
         )
         SettingsCategory.DISPLAY -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
@@ -255,6 +257,8 @@ class LauncherState(
     internal var appsDrawerLayouts by mutableStateOf(AppsDrawerLayouts())
         private set
     internal var appsSelectionPanels by mutableStateOf(AppsSelectionPanels())
+        private set
+    internal var appsFolderPickerPositions by mutableStateOf(AppsFolderPickerPositions())
         private set
     internal var launcherThemes by mutableStateOf(LauncherThemes())
         private set
@@ -365,6 +369,10 @@ class LauncherState(
 
     internal fun updateAppsSelectionPanels(panels: AppsSelectionPanels) {
         appsSelectionPanels = panels
+    }
+
+    internal fun updateAppsFolderPickerPositions(positions: AppsFolderPickerPositions) {
+        appsFolderPickerPositions = positions
     }
 
     internal fun updateLauncherThemes(themes: LauncherThemes) {

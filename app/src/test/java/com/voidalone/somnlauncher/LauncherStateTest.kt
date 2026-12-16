@@ -21,6 +21,35 @@ class LauncherStateTest {
     }
 
     @Test
+    fun folderPickerPositionCyclesAndResolvesIndependentlyOfDrawerLayout() {
+        val auto = AppsFolderPickerPosition.AUTO
+        val side = AppsFolderPickerPosition.SIDE_RAIL
+        val bottom = AppsFolderPickerPosition.BOTTOM_STRIP
+        assertEquals(side, auto.next())
+        assertEquals(bottom, side.next())
+        assertEquals(auto, bottom.next())
+        assertEquals(auto, AppsFolderPickerPosition.fromStableId(null))
+        assertEquals(auto, AppsFolderPickerPosition.fromStableId("unknown"))
+        assertEquals(side, AppsFolderPickerPosition.fromStableId("side_rail"))
+        assertEquals(bottom, AppsFolderPickerPosition.fromStableId("bottom_strip"))
+
+        val header = AppsFolderPickerPlacement.HEADER_BUTTON
+        val rail = AppsFolderPickerPlacement.SIDE_RAIL
+        val strip = AppsFolderPickerPlacement.BOTTOM_STRIP
+        for (layout in AppsDrawerLayout.entries) {
+            assertEquals(header, auto.resolve(layout, fitsRail = false))
+            assertEquals(
+                if (layout == AppsDrawerLayout.CURRENT) header else rail,
+                auto.resolve(layout, fitsRail = true)
+            )
+            assertEquals(header, side.resolve(layout, fitsRail = false))
+            assertEquals(rail, side.resolve(layout, fitsRail = true))
+            assertEquals(strip, bottom.resolve(layout, fitsRail = false))
+            assertEquals(strip, bottom.resolve(layout, fitsRail = true))
+        }
+    }
+
+    @Test
     fun appsDrawerPreferencesArePerSurfaceAndKeepFolderSearchAcrossSettingsDetour() {
         val state = activeSecondaryState()
         val bottom = LauncherSurface.SECONDARY
@@ -34,6 +63,8 @@ class LauncherStateTest {
         state.updateApplicationsQuery(bottom, "alpha")
         state.touchSelect(bottom, alpha.componentKey)
         val before = state.applicationsState(bottom)
+        val topMeasurement = state.applicationsViewportMeasurementIdentity(LauncherSurface.PRIMARY)
+        val bottomMeasurement = state.applicationsViewportMeasurementIdentity(bottom)
 
         state.changeSpace(bottom, 1) // Ambient sits between Apps and Settings on secondary.
         state.changeSpace(bottom, 1)
@@ -44,12 +75,22 @@ class LauncherStateTest {
         state.updateAppsSelectionPanels(
             AppsSelectionPanels(secondary = AppsSelectionPanel.fromStableId("hidden"))
         )
+        state.updateAppsFolderPickerPositions(
+            AppsFolderPickerPositions(secondary = AppsFolderPickerPosition.fromStableId("bottom_strip"))
+        )
         state.setSpace(bottom, SpaceId.APPLICATIONS)
 
         assertEquals(AppsDrawerLayout.CURRENT, state.appsDrawerLayouts[LauncherSurface.PRIMARY])
         assertEquals(AppsDrawerLayout.RAIL_LIST, state.appsDrawerLayouts[bottom])
         assertEquals(AppsSelectionPanel.AUTO, state.appsSelectionPanels[LauncherSurface.PRIMARY])
         assertEquals(AppsSelectionPanel.HIDDEN, state.appsSelectionPanels[bottom])
+        assertEquals(AppsFolderPickerPosition.AUTO, state.appsFolderPickerPositions[LauncherSurface.PRIMARY])
+        assertEquals(AppsFolderPickerPosition.BOTTOM_STRIP, state.appsFolderPickerPositions[bottom])
+        assertEquals(topMeasurement, state.applicationsViewportMeasurementIdentity(LauncherSurface.PRIMARY))
+        assertEquals(
+            bottomMeasurement.copy(folderPickerPosition = AppsFolderPickerPosition.BOTTOM_STRIP),
+            state.applicationsViewportMeasurementIdentity(bottom)
+        )
         assertEquals(before, state.applicationsState(bottom))
         state.handleBack(BackOrigin.SEMANTIC_INPUT, bottom, LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE)
         assertEquals(listOf(beta), state.projectedApps(bottom))

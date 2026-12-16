@@ -38,7 +38,8 @@ class ApplicationsProjectionIdentity private constructor(componentKeys: List<Str
 internal data class ApplicationsViewportMeasurementIdentity(
     val query: String,
     val catalog: List<LauncherApp>,
-    val collection: String?
+    val collection: String?,
+    val folderPickerPosition: AppsFolderPickerPosition
 )
 
 internal fun LauncherState.applicationsViewportMeasurementIdentity(
@@ -48,7 +49,8 @@ internal fun LauncherState.applicationsViewportMeasurementIdentity(
     return ApplicationsViewportMeasurementIdentity(
         query = applications.query,
         catalog = apps,
-        collection = applications.folderName.takeIf { applications.folderSearch == null }
+        collection = applications.folderName.takeIf { applications.folderSearch == null },
+        folderPickerPosition = appsFolderPickerPositions[surface]
     )
 }
 

@@ -106,7 +106,8 @@ internal fun SettingsPage(
                         itemsIndexed(actions.drop(firstListIndex), key = { _, action -> action.name }) { row, action ->
                             val (title, detail) = settingsActionCopy(
                                 action, state.backdropSettings, state.appsDrawerLayouts[surface],
-                                state.appsSelectionPanels[surface], state.launcherThemes[surface],
+                                state.appsSelectionPanels[surface], state.appsFolderPickerPositions[surface],
+                                state.launcherThemes[surface],
                                 state.immersiveModes[surface], activityWindow
                             )
                             SelectableAction(row + firstListIndex, selected, title, detail, onSelectAndActivate)
@@ -123,12 +124,13 @@ private fun settingsActionCopy(
     settings: BackdropSettings,
     drawerLayout: AppsDrawerLayout,
     selectionPanel: AppsSelectionPanel,
+    folderPickerPosition: AppsFolderPickerPosition,
     theme: LauncherTheme,
     immersive: Boolean,
     activityWindow: Boolean
 ): Pair<String, String> = when (action) {
     SomnSettingsAction.OPEN_APPEARANCE -> "Appearance" to "Theme and Somn backdrop"
-    SomnSettingsAction.OPEN_DRAWER -> "Drawer" to "Apps layout and selection panel"
+    SomnSettingsAction.OPEN_DRAWER -> "Drawer" to "Apps layout, selection panel, and folder picker"
     SomnSettingsAction.OPEN_DISPLAY -> "Display" to "Immersive mode"
     SomnSettingsAction.OPEN_CONTROLS -> "Controls" to "Controller, keyboard, and touch shortcuts"
     SomnSettingsAction.BACK_TO_SETTINGS -> "Back" to "Return to Settings"
@@ -143,6 +145,8 @@ private fun settingsActionCopy(
         "${drawerLayout.title} • Activate to switch this display"
     SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> "Apps selection panel" to
         "${selectionPanel.title} • Activate to switch this display"
+    SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION -> "Folder picker position" to
+        "${folderPickerPosition.title} • Activate to switch this display"
     SomnSettingsAction.CHOOSE_BACKDROP -> "Choose Somn backdrop" to "Select one static image"
     SomnSettingsAction.CLEAR_BACKDROP -> "Clear backdrop" to
         if (settings.uri == null) "Solid fallback already active" else "Return to solid fallback"

@@ -26,7 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +63,7 @@ internal fun ApplicationGrid(
     viewportTouchActive: Boolean,
     viewportTouchEpoch: Long,
     layoutIdentity: Any,
+    fadeClippedEdges: Boolean,
     onAppItemAction: (LauncherApp, AppItemAction) -> Unit
 ) {
     val projection = ApplicationsProjectionIdentity.of(projectedApps.map(LauncherApp::componentKey))
@@ -141,7 +149,9 @@ internal fun ApplicationGrid(
     key(generation) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 96.dp),
-            modifier = Modifier.fillMaxSize().onGloballyPositioned { placedSize = it.size },
+            modifier = Modifier.fillMaxSize()
+                .onGloballyPositioned { placedSize = it.size }
+                .then(if (fadeClippedEdges) Modifier.fadeClippedGridEdges(gridState) else Modifier),
             state = gridState,
             contentPadding = PaddingValues(SomnSpacing.Standard),
             horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard),
@@ -155,6 +165,64 @@ internal fun ApplicationGrid(
                         onAppItemAction(app, it)
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun Modifier.fadeClippedGridEdges(state: LazyGridState): Modifier = drawWithCache {
+    val fadeDepth = 14.dp.toPx().coerceAtMost(size.height)
+    val bottomFadeStart = size.height - fadeDepth
+    val topMask = Brush.verticalGradient(
+        listOf(Color.Black, Color.Transparent),
+        startY = 0f,
+        endY = fadeDepth
+    )
+    val bottomMask = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.Black),
+        startY = bottomFadeStart,
+        endY = size.height
+    )
+    val bounds = Rect(Offset.Zero, size)
+    val paint = Paint()
+    onDrawWithContent {
+        val layout = state.layoutInfo
+        val start = layout.viewportStartOffset
+        val end = layout.viewportEndOffset
+        val clippedTop = if (state.canScrollBackward) {
+            layout.visibleItemsInfo.firstOrNull {
+                it.row >= 0 && it.offset.y < start && it.offset.y + it.size.height > start
+            }
+        } else null
+        val clippedBottom = if (state.canScrollForward) {
+            layout.visibleItemsInfo.firstOrNull {
+                it.row >= 0 && it.offset.y < end && it.offset.y + it.size.height > end
+            }
+        } else null
+        if ((clippedTop == null && clippedBottom == null) || fadeDepth <= 0f) {
+            drawContent()
+        } else {
+            // Only erase grid pixels, leaving the drawer surface and wallpaper beneath untouched.
+            val canvas = drawContext.canvas
+            canvas.saveLayer(bounds, paint)
+            try {
+                drawContent()
+                if (clippedTop != null) {
+                    val visibleHeight = clippedTop.offset.y + clippedTop.size.height - start
+                    val height = minOf(fadeDepth, visibleHeight.toFloat())
+                    drawRect(topMask, size = Size(size.width, height), blendMode = BlendMode.DstOut)
+                }
+                if (clippedBottom != null) {
+                    val top = maxOf(bottomFadeStart, size.height - (end - clippedBottom.offset.y))
+                    drawRect(
+                        bottomMask,
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, size.height - top),
+                        blendMode = BlendMode.DstOut
+                    )
+                }
+            } finally {
+                canvas.restore()
             }
         }
     }

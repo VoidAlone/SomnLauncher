@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
@@ -84,13 +87,15 @@ internal fun ApplicationsPage(
         val softGrid = drawerLayout == AppsDrawerLayout.RAIL_GRID &&
             state.launcherThemes[surface] == LauncherTheme.SOFT
         val selectionPanel = state.appsSelectionPanels[surface]
-        val showRail = drawerLayout != AppsDrawerLayout.CURRENT && maxWidth >= 320.dp
+        val pickerPlacement = state.appsFolderPickerPositions[surface].resolve(
+            drawerLayout, fitsRail = maxWidth >= 320.dp
+        )
         val wide = maxWidth >= SomnDensityTokens.WideBreakpoint
         val compact = maxHeight < SomnDensityTokens.CompactHeightBreakpoint
         val layoutIdentity = listOf(
             drawerLayout,
             selectionPanel,
-            showRail,
+            pickerPlacement,
             maxWidth,
             maxHeight,
             configuration.orientation,
@@ -104,7 +109,8 @@ internal fun ApplicationsPage(
                 resultCount = projectedApps.size,
                 compact = compact,
                 softGrid = softGrid,
-                showRail = showRail,
+                showFoldersButton = pickerPlacement == AppsFolderPickerPlacement.HEADER_BUTTON,
+                showCollectionStrip = pickerPlacement == AppsFolderPickerPlacement.BOTTOM_STRIP,
                 modifier = modifier,
                 surface = surface,
                 onRetryDiscovery = onRetryDiscovery,
@@ -119,7 +125,9 @@ internal fun ApplicationsPage(
                         state, applicationIconLoader, applications, projectedApps, compact, softGrid,
                         gridState, surface, viewportRegistry, viewportOwner, viewportEnabled,
                         viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
-                        layoutIdentity, onAppItemAction
+                        layoutIdentity,
+                        fadeClippedEdges = softGrid && pickerPlacement == AppsFolderPickerPlacement.BOTTOM_STRIP,
+                        onAppItemAction = onAppItemAction
                     )
                 } else {
                     ApplicationList(
@@ -140,13 +148,14 @@ internal fun ApplicationsPage(
             onOptions = { state.toggleAppContextMenu(surface) },
             onToggleFocus = onToggleFocus
         ) { modifier ->
-            if (showRail) {
-                Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)) {
-                    AppsCollectionRail(state, surface, applications)
-                    results(Modifier.weight(1f).fillMaxHeight())
-                }
-            } else {
-                results(modifier)
+            when (pickerPlacement) {
+                AppsFolderPickerPlacement.SIDE_RAIL ->
+                    Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)) {
+                        AppsCollectionRail(state, surface, applications)
+                        results(Modifier.weight(1f).fillMaxHeight())
+                    }
+                AppsFolderPickerPlacement.BOTTOM_STRIP,
+                AppsFolderPickerPlacement.HEADER_BUTTON -> results(modifier)
             }
         }
     }
@@ -211,12 +220,12 @@ private fun AppsCollectionRail(
             .selectableGroup()
     ) {
         item(key = 1) {
-            AppsCollectionRailItem("All Apps", activeFolder == null) {
+            AppsCollectionItem("All Apps", activeFolder == null) {
                 state.touchChooseAppCollection(surface, null)
             }
         }
         items(state.appFolders, key = AppFolder::name) { folder ->
-            AppsCollectionRailItem(folder.name, activeFolder == folder.name) {
+            AppsCollectionItem(folder.name, activeFolder == folder.name) {
                 state.touchChooseAppCollection(surface, folder.name)
             }
         }
@@ -224,29 +233,97 @@ private fun AppsCollectionRail(
 }
 
 @Composable
-private fun AppsCollectionRailItem(label: String, selected: Boolean, onSelect: () -> Unit) {
-    val appearance = LocalSomnAppearance.current
-    val colors = appearance.colors
-    Box(
+private fun AppsCollectionStrip(
+    state: LauncherState,
+    surface: LauncherSurface,
+    applications: ApplicationsState
+) {
+    val folders = state.appFolders
+    val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
+    val selectedIndex = folders.indexOfFirst { it.name == activeFolder } + 1
+    val stripState = rememberLazyListState()
+    LaunchedEffect(activeFolder, selectedIndex) {
+        val layout = snapshotFlow { stripState.layoutInfo }.first {
+            it.totalItemsCount > selectedIndex && it.viewportEndOffset > it.viewportStartOffset
+        }
+        val item = layout.visibleItemsInfo.firstOrNull {
+            it.index == selectedIndex && it.key == (activeFolder ?: 1)
+        }
+        if (item == null || item.offset < layout.viewportStartOffset ||
+            item.offset + item.size > layout.viewportEndOffset
+        ) {
+            stripState.scrollToItem(selectedIndex)
+        }
+    }
+    LazyRow(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-            .background(if (selected) colors.selection else Color.Transparent, appearance.itemShape)
+            .padding(horizontal = SomnSpacing.Compact, vertical = SomnSpacing.Small)
+            .height(SomnDensityTokens.ChromeTouchTarget)
+            .selectableGroup(),
+        state = stripState,
+        horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard, Alignment.CenterHorizontally)
+    ) {
+        item(key = 1) {
+            AppsCollectionItem("All Apps", activeFolder == null, chip = true) {
+                state.touchChooseAppCollection(surface, null)
+            }
+        }
+        items(folders, key = AppFolder::name) { folder ->
+            AppsCollectionItem(folder.name, activeFolder == folder.name, chip = true) {
+                state.touchChooseAppCollection(surface, folder.name)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsCollectionItem(
+    label: String,
+    selected: Boolean,
+    chip: Boolean = false,
+    onSelect: () -> Unit
+) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    val size = if (chip) {
+        Modifier.widthIn(min = SomnDensityTokens.ChromeTouchTarget, max = 180.dp)
+            .fillMaxHeight()
+    } else {
+        Modifier.fillMaxWidth().heightIn(min = SomnDensityTokens.ChromeTouchTarget)
+    }
+    Box(
+        size
+            .background(
+                when {
+                    selected -> colors.selection
+                    chip -> colors.raisedPanel
+                    else -> Color.Transparent
+                },
+                appearance.itemShape
+            )
             .border(
-                if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                if (selected) colors.focusBorder else Color.Transparent,
+                if (selected || chip) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
+                when {
+                    selected -> colors.focusBorder
+                    chip -> colors.border
+                    else -> Color.Transparent
+                },
                 appearance.itemShape
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onSelect)
-            .padding(SomnSpacing.Compact),
-        contentAlignment = Alignment.CenterStart
+            .padding(
+                horizontal = if (chip) SomnSpacing.Panel else SomnSpacing.Compact,
+                vertical = if (chip) 0.dp else SomnSpacing.Compact
+            ),
+        contentAlignment = if (chip) Alignment.Center else Alignment.CenterStart
     ) {
         Text(
             label,
             color = if (selected) colors.accent else colors.listText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
-            maxLines = 2,
+            maxLines = if (chip) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -514,7 +591,8 @@ private fun ApplicationsResultsFrame(
     resultCount: Int,
     compact: Boolean,
     softGrid: Boolean,
-    showRail: Boolean,
+    showFoldersButton: Boolean,
+    showCollectionStrip: Boolean,
     modifier: Modifier,
     surface: LauncherSurface,
     onRetryDiscovery: () -> Unit,
@@ -532,7 +610,11 @@ private fun ApplicationsResultsFrame(
         modifier
             .clip(appearance.panelShape)
             .background(appearance.panel(backdropRendered, alpha))
-    } ?: modifier
+    } ?: if (showCollectionStrip) {
+        modifier.background(colors.panel, appearance.panelShape)
+    } else {
+        modifier
+    }
     val frameBorder = if (softGrid) colors.border.copy(alpha = 0.45f) else colors.border
     Column(frame.border(SomnBorderTokens.StandardWidth, frameBorder, appearance.panelShape)) {
         ApplicationSearch(
@@ -547,7 +629,7 @@ private fun ApplicationsResultsFrame(
             onTextInputActiveChanged = onTextInputActiveChanged,
             inputSuspended = menuOpen
         )
-        if (!showRail) {
+        if (showFoldersButton) {
             val collectionLabel = when {
                 applications.folderSearch != null -> "All Apps (search)"
                 else -> applications.folderName ?: "All Apps"
@@ -579,23 +661,28 @@ private fun ApplicationsResultsFrame(
                 )
             }
         }
-        when {
-            state.loading && state.apps.isEmpty() ->
-                MessagePanel("SCANNING CURRENT USER…", colors.attention)
-            state.error != null && state.apps.isEmpty() ->
-                MessagePanel(
-                    "ERROR // ${state.error} • TOUCH / A TO RETRY",
-                    colors.error,
-                    onRetryDiscovery
-                )
-            resultCount == 0 && applications.folderName != null &&
-                applications.folderSearch == null ->
-                MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", colors.mutedText)
-            state.apps.isEmpty() ->
-                MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", colors.mutedText)
-            resultCount == 0 ->
-                MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", colors.mutedText)
-            else -> results()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.loading && state.apps.isEmpty() ->
+                    MessagePanel("SCANNING CURRENT USER…", colors.attention)
+                state.error != null && state.apps.isEmpty() ->
+                    MessagePanel(
+                        "ERROR // ${state.error} • TOUCH / A TO RETRY",
+                        colors.error,
+                        onRetryDiscovery
+                    )
+                resultCount == 0 && applications.folderName != null &&
+                    applications.folderSearch == null ->
+                    MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", colors.mutedText)
+                state.apps.isEmpty() ->
+                    MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", colors.mutedText)
+                resultCount == 0 ->
+                    MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", colors.mutedText)
+                else -> results()
+            }
+        }
+        if (showCollectionStrip) {
+            AppsCollectionStrip(state, surface, applications)
         }
     }
 }

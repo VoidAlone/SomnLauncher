@@ -375,3 +375,12 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Settings now opens to **Appearance** (theme and Somn backdrop/focal point), **Drawer** (layout and selection panel), **Display** (immersive mode and its activity-window compatibility note), and **Controls**. Drawer is omitted when Apps is unavailable on that surface. The Shell State dashboard is gone; the unchanged **Diagnostics** shortcut is offered only in debuggable builds.
 - Lists scroll in a single column. Each category has a visible Back button (Up to select, A/Enter to activate); B/Esc and Android Back also return to the previously selected root row. Category navigation is independent per display and clears on Home or leaving Settings. Preference defaults and storage are unchanged.
 - Debug build and unit tests passed, including category ordering, selection, and unwind. After a Thor comparison, the 600 dp width cap was removed so Settings fills the available width with left-aligned rows on both displays.
+
+## Apps folder picker position
+
+- **Settings → Drawer → Folder picker position** saves **Auto**, **Side rail**, or **Bottom strip** separately per logical display, independently of the drawer layout and selection panel. Auto retains the preset behavior; explicit Side rail uses the same 320 dp minimum, falling back to the Folders button below it.
+- Bottom strip puts the same horizontally scrollable All Apps/folder chips in a fixed footer inside the results frame, sharing its background and outline. It replaces the Folders header, highlights and reveals the active collection, and uses the rail's touch behavior. Start and L2/R2 are unchanged; rename and delete are not included.
+- The weighted results area keeps list/grid measurement on the lazy layouts themselves. Viewport measurements refresh for the changed display without resetting its collection, query, or selected app.
+- Debug build and unit tests passed for the placement and integrated footer, including resolution, Settings ordering, and state preservation. Thor feedback favored the footer over the separate strip.
+
+- Soft grid + Bottom strip draws a 14 dp fade at either edge only when a row is clipped there and the grid can scroll farther in that direction. Both masks share one offscreen layer; no layer is used when neither edge needs a fade. Bottom strip chips center when they fit and keep horizontal scrolling and selected-chip reveal when they overflow. The follow-up built and installed successfully, and the edge treatment was accepted in a Thor trial.
