@@ -339,3 +339,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Soft styles the navigator, Apps search/frame, list/grid selection, collection rail, and selection panels. Home and Settings use the same palette; app/folder overlays keep their structure. Soft uses stronger Home scrims and a translucent Apps results surface over wallpaper, not sampled or dynamic colors. Solid fallback and wallpaper sources still work as before.
 - Android insets, drawer/panel settings, and row/tile/touch-target sizing are unchanged. The extra room can cross existing responsive breakpoints; only the affected display's Apps viewport is invalidated.
 - Debug build and unit tests passed. Thor feedback confirmed that the smaller inset and rounded surfaces make the shell feel roomier.
+
+## Immersive mode
+
+- **Settings → Immersive Mode** is off by default and saved independently for Top and Bottom in the existing DataStore. Turning it on requests hidden Android status and navigation bars for that Somn activity window only; swipe an edge to reveal them temporarily. Turning it off restores standard bars. Somn's own navigator, drawer state, and wallpaper surfaces are unchanged.
+- Native Home and ordinary Somn activity windows use their logical display's setting. The fallback Presentation can save Bottom's preference but doesn't control the display's bars. Requests are made on attach/preference changes, not on focus, IME, or transient bar visibility changes. Android/OEM policy can retain bars or provide no controllable bars on the secondary display. Other apps keep their own policy.
+- Layout uses the actual space the window provides. On Android 15+ the activity shell also fits live visible insets, including the IME; changes to Apps constraints refresh the existing viewport measurements without clearing selection, collection, query, or lazy scroll state.
+- Debug build and unit tests passed. Thor feedback confirmed that immersive mode looks and behaves well in initial use. Broader checks remain for restart/panel wake, IME and edge-swipe behavior, return from another app, wallpaper, and fallback hosts.

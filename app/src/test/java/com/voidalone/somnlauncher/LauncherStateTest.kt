@@ -952,14 +952,39 @@ class LauncherStateTest {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(11, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(12, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(12, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(13, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
+    }
+
+    @Test
+    fun immersiveDefaultsOffAndKeepsBothDrawerStates() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        assertFalse(state.immersiveModes[top])
+        assertFalse(state.immersiveModes[bottom])
+        state.showApps(listOf(testApp("Alpha"), testApp("Beta")))
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(top, "Alpha")
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(bottom, "Beta")
+        val topDrawer = state.applicationsState(top)
+        val bottomDrawer = state.applicationsState(bottom)
+
+        state.updateImmersiveModes(LauncherImmersiveModes(secondary = true))
+        assertFalse(state.immersiveModes[top])
+        assertTrue(state.immersiveModes[bottom])
+        state.updateImmersiveModes(LauncherImmersiveModes(primary = true))
+        assertTrue(state.immersiveModes[top])
+        assertFalse(state.immersiveModes[bottom])
+        assertEquals(topDrawer, state.applicationsState(top))
+        assertEquals(bottomDrawer, state.applicationsState(bottom))
     }
 
     @Test

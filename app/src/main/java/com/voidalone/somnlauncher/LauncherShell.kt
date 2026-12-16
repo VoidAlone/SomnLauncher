@@ -1,5 +1,6 @@
 package com.voidalone.somnlauncher
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +43,7 @@ internal fun LauncherShell(
     state: LauncherState,
     surface: LauncherSurface,
     allowSystemWallpaper: Boolean,
+    activityWindow: Boolean,
     onSpaceChange: (SpaceId) -> Unit,
     overlay: @Composable () -> Unit,
     content: @Composable () -> Unit
@@ -48,31 +51,36 @@ internal fun LauncherShell(
     val space = state.space(surface)
     val active = state.logicalFocus == surface
     val appearance = state.launcherThemes[surface].appearance()
+    // Older decor already fits the content. For enforced edge-to-edge, respect the
+    // visible insets (including IME) without taking space for hidden bars.
+    val contentInsets = if (activityWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        Modifier.safeDrawingPadding()
+    } else {
+        Modifier
+    }
     CompositionLocalProvider(LocalSomnAppearance provides appearance) {
         SomnBackdrop(state.backdropSettings, space, allowSystemWallpaper) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(appearance.shellInset)
-            ) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    content()
-                    TransientStatus(
-                        status = state.status,
-                        revision = state.statusRevision,
-                        expiresAtNanos = state.statusExpiresAtNanos,
-                        surfaceIsActive = active,
-                        modifier = Modifier.align(Alignment.TopEnd)
+            Box(Modifier.fillMaxSize().then(contentInsets)) {
+                Column(Modifier.fillMaxSize().padding(appearance.shellInset)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        content()
+                        TransientStatus(
+                            status = state.status,
+                            revision = state.statusRevision,
+                            expiresAtNanos = state.statusExpiresAtNanos,
+                            surfaceIsActive = active,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
+                    }
+                    SpatialNavigator(
+                        space = space,
+                        order = state.spaceConfiguration(surface).order,
+                        active = active,
+                        onSpaceChange = onSpaceChange
                     )
                 }
-                SpatialNavigator(
-                    space = space,
-                    order = state.spaceConfiguration(surface).order,
-                    active = active,
-                    onSpaceChange = onSpaceChange
-                )
+                overlay()
             }
-            overlay()
         }
     }
 }

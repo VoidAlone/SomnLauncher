@@ -158,6 +158,13 @@ class LauncherSession(private val application: Application) {
                 state.updateLauncherThemes(themes)
             }
         }
+        processScope.launch {
+            appearancePreferences.immersiveModes.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=immersive_read_failed", error)
+                state.updateStatus("Couldn't load Immersive mode")
+            }.collectLatest(state::updateImmersiveModes)
+        }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
     }
 
@@ -450,6 +457,14 @@ class LauncherSession(private val application: Application) {
                 } catch (error: IOException) {
                     Log.e(LAUNCHER_TAG, "event=appearance_save_failed surface=$surface", error)
                     state.updateStatus("Couldn't save display appearance")
+                }
+            }
+            SomnSettingsAction.TOGGLE_IMMERSIVE -> processScope.launch {
+                try {
+                    appearancePreferences.toggleImmersive(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=immersive_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save Immersive mode")
                 }
             }
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> processScope.launch {

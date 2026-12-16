@@ -1,6 +1,7 @@
 package com.voidalone.somnlauncher
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,16 @@ internal data class LauncherThemes(
     }
 }
 
+internal data class LauncherImmersiveModes(
+    val primary: Boolean = false,
+    val secondary: Boolean = false
+) {
+    operator fun get(surface: LauncherSurface): Boolean = when (surface) {
+        LauncherSurface.PRIMARY -> primary
+        LauncherSurface.SECONDARY -> secondary
+    }
+}
+
 internal class AppearancePreferences(context: Context) {
     private val store = context.applicationContext.somnPreferences
     val themes = store.data.map {
@@ -36,6 +47,20 @@ internal class AppearancePreferences(context: Context) {
             secondary = LauncherTheme.fromStableId(it[SECONDARY])
         )
     }.distinctUntilChanged()
+    val immersiveModes = store.data.map {
+        LauncherImmersiveModes(
+            primary = it[IMMERSIVE_PRIMARY] ?: false,
+            secondary = it[IMMERSIVE_SECONDARY] ?: false
+        )
+    }.distinctUntilChanged()
+
+    suspend fun toggleImmersive(surface: LauncherSurface) {
+        val key = when (surface) {
+            LauncherSurface.PRIMARY -> IMMERSIVE_PRIMARY
+            LauncherSurface.SECONDARY -> IMMERSIVE_SECONDARY
+        }
+        store.edit { it[key] = !(it[key] ?: false) }
+    }
 
     suspend fun cycleTheme(surface: LauncherSurface) {
         val key = when (surface) {
@@ -48,5 +73,7 @@ internal class AppearancePreferences(context: Context) {
     private companion object {
         val PRIMARY = stringPreferencesKey("launcher_theme_primary")
         val SECONDARY = stringPreferencesKey("launcher_theme_secondary")
+        val IMMERSIVE_PRIMARY = booleanPreferencesKey("launcher_immersive_primary")
+        val IMMERSIVE_SECONDARY = booleanPreferencesKey("launcher_immersive_secondary")
     }
 }

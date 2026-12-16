@@ -27,7 +27,8 @@ internal fun LauncherScreen(
     onTextInputActiveChanged: (Boolean) -> Unit,
     onAppContextAction: (AppContextAction) -> Unit,
     onAppFolderChoice: (AppFolderChoice) -> Unit,
-    allowSystemWallpaper: Boolean = false
+    allowSystemWallpaper: Boolean = false,
+    activityWindow: Boolean = true
 ) {
     val applicationsListState = rememberLazyListState()
     val applicationsGridState = rememberLazyGridState()
@@ -37,6 +38,7 @@ internal fun LauncherScreen(
         state = state,
         surface = surface,
         allowSystemWallpaper = allowSystemWallpaper,
+        activityWindow = activityWindow,
         onSpaceChange = onSpaceChange,
         overlay = {
             if (menu != null) {
@@ -96,7 +98,7 @@ internal fun LauncherScreen(
                 onTextInputActiveChanged,
                 menuOpen = menu != null || picker != null
             )
-            SpaceId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivateSetting)
+            SpaceId.SETTINGS -> SettingsPage(state, surface, activityWindow, onSelectAndActivateSetting)
         }
     }
 }

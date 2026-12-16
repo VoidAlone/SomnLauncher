@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 internal fun SettingsPage(
     state: LauncherState,
     surface: LauncherSurface,
+    activityWindow: Boolean,
     onSelectAndActivate: (Int) -> Unit
 ) {
     val backdropRendered = LocalSomnBackdropRendered.current
@@ -55,6 +56,7 @@ internal fun SettingsPage(
                         backdropRendered,
                         Modifier.fillMaxWidth(),
                         listState,
+                        activityWindow,
                         onSelectAndActivate
                     )
                 }
@@ -73,6 +75,7 @@ internal fun SettingsPage(
                     backdropRendered,
                     Modifier.weight(1f).fillMaxWidth(),
                     listState,
+                    activityWindow,
                     onSelectAndActivate
                 )
             }
@@ -167,6 +170,7 @@ private fun SettingsActionsPanel(
     backdropRendered: Boolean,
     modifier: Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    activityWindow: Boolean,
     onSelectAndActivate: (Int) -> Unit
 ) {
     val appearance = LocalSomnAppearance.current
@@ -191,7 +195,8 @@ private fun SettingsActionsPanel(
             itemsIndexed(actions) { index, action ->
                 val (title, detail) = settingsActionCopy(
                     action, state.backdropSettings, state.appsDrawerLayouts[surface],
-                    state.appsSelectionPanels[surface], state.launcherThemes[surface]
+                    state.appsSelectionPanels[surface], state.launcherThemes[surface],
+                    state.immersiveModes[surface], activityWindow
                 )
                 SelectableAction(
                     index,
@@ -210,11 +215,18 @@ private fun settingsActionCopy(
     settings: BackdropSettings,
     drawerLayout: AppsDrawerLayout,
     selectionPanel: AppsSelectionPanel,
-    theme: LauncherTheme
+    theme: LauncherTheme,
+    immersive: Boolean,
+    activityWindow: Boolean
 ): Pair<String, String> = when (action) {
     SomnSettingsAction.OPEN_APPLICATIONS -> "OPEN APPLICATIONS" to "Switch this surface"
     SomnSettingsAction.CYCLE_APPEARANCE -> "APPEARANCE" to
         "${theme.title} • Activate to switch this display"
+    SomnSettingsAction.TOGGLE_IMMERSIVE -> "IMMERSIVE MODE" to when {
+        !activityWindow -> "${if (immersive) "On" else "Off"} • Applies in Somn activities only"
+        immersive -> "On • Swipe an edge to show Android bars"
+        else -> "Off • Hide Android bars on this display"
+    }
     SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> "APPS DRAWER LAYOUT" to
         "${drawerLayout.title} • Activate to switch this surface"
     SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> "APPS SELECTION PANEL" to

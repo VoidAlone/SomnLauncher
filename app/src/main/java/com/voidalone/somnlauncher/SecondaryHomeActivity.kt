@@ -72,6 +72,7 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
             }
         })
         session.discoverAppsOnce()
+        bindLauncherSystemBars(state, LauncherSurface.SECONDARY)
         setContent {
             SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
                 LauncherScreen(

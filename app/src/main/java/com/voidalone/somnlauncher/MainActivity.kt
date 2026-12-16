@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
         session.secondaryDisplayCoordinator.refreshTopology("primary_create")
         applySecondaryPolicy(showIfAvailable = true)
         session.discoverAppsOnce()
+        bindLauncherSystemBars(state, LauncherSurface.PRIMARY)
         setContent {
             SomnLauncherTheme(dynamicColor = false, darkTheme = true) {
                 LauncherScreen(
@@ -403,7 +404,8 @@ private class LauncherPresentation(
                         onConsumeImeRequest = consumeImeRequest,
                         onTextInputActiveChanged = { textInputActive = it },
                         onAppContextAction = activateAppContextAction,
-                        onAppFolderChoice = activateAppFolderChoice
+                        onAppFolderChoice = activateAppFolderChoice,
+                        activityWindow = false
                     )
                 }
             }
