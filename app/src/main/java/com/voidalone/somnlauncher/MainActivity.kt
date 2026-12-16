@@ -94,7 +94,9 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                     applicationsViewportTouchActive = primaryApplicationsViewportTouchActive,
                     applicationsViewportTouchEpoch = primaryApplicationsViewportTouchEpoch,
                     surface = LauncherSurface.PRIMARY,
-                    onSelectApplication = { state.touchSelect(LauncherSurface.PRIMARY, it) },
+                    onAppItemAction = { app, action ->
+                        session.activateAppItem(LauncherSurface.PRIMARY, app, action)
+                    },
                     onSelectAndActivateSetting = {
                         session.selectAndActivateTouchedSetting(this, LauncherSurface.PRIMARY, it)
                     },
@@ -263,8 +265,8 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                         LauncherHostRole.PRESENTATION_FALLBACK
                     )
                 },
-                selectApplication = { componentKey ->
-                    state.touchSelect(LauncherSurface.SECONDARY, componentKey)
+                appItemAction = { app, action ->
+                    session.activateAppItem(LauncherSurface.SECONDARY, app, action)
                 },
                 selectAndActivateSetting = { index ->
                     session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, index)
@@ -343,7 +345,7 @@ private class LauncherPresentation(
     private val applicationsViewportRegistry: ApplicationsViewportRegistry,
     private val commandSink: (LauncherCommand) -> Unit,
     private val inputSink: (SemanticInputResult) -> Boolean,
-    private val selectApplication: (String) -> Unit,
+    private val appItemAction: (LauncherApp, AppItemAction) -> Unit,
     private val selectAndActivateSetting: (Int) -> Unit,
     private val activate: () -> Unit,
     private val spaceChange: (SpaceId) -> Unit,
@@ -390,7 +392,7 @@ private class LauncherPresentation(
                         applicationsViewportTouchActive = applicationsViewportTouchActive,
                         applicationsViewportTouchEpoch = applicationsViewportTouchEpoch,
                         surface = LauncherSurface.SECONDARY,
-                        onSelectApplication = selectApplication,
+                        onAppItemAction = appItemAction,
                         onSelectAndActivateSetting = selectAndActivateSetting,
                         onActivate = activate,
                         onSpaceChange = spaceChange,

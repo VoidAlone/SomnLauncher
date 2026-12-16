@@ -196,6 +196,7 @@ Important requirements:
 - [x] Keep Applications as one continuous list: Up/Down centers the controller selection, and Left/Right jumps to the adjacent viewport on the targeted surface, with touch/fling gating and stale-host/layout fencing.
 - [ ] Favorites and user-defined ordering.
 - [ ] Sorting and practical grouping.
+- [ ] Add an explicit opt-in multi-select mode for bulk **Add to folder**. Keep normal Open and Options single-app; defer bulk uninstall.
 - [x] Listen for current-user package install, removal, change, availability, and label/enablement refresh signals.
 - [x] Keep multiple launcher activities distinct by component identity and expose concise component details/disambiguation in Applications presentation.
 - [ ] Consider work profiles and additional users after current-user behavior is stable.

@@ -127,6 +127,20 @@ class LauncherSession(private val application: Application) {
                 state.updateAppsDrawerLayouts(layouts)
             }
         }
+        processScope.launch {
+            appsDrawerLayoutPreferences.selectionPanels.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=apps_selection_panel_read_failed", error)
+                state.updateStatus("Couldn't load Apps selection panels")
+            }.collectLatest { panels ->
+                for (surface in LauncherSurface.entries) {
+                    if (panels[surface] != state.appsSelectionPanels[surface]) {
+                        applicationsViewportRegistry.invalidateSurface(surface)
+                    }
+                }
+                state.updateAppsSelectionPanels(panels)
+            }
+        }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
     }
 
@@ -421,6 +435,14 @@ class LauncherSession(private val application: Application) {
                     state.updateStatus("Couldn't save Apps drawer layout")
                 }
             }
+            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> processScope.launch {
+                try {
+                    appsDrawerLayoutPreferences.cycleSelectionPanel(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=apps_selection_panel_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save Apps selection panel")
+                }
+            }
             SomnSettingsAction.CHOOSE_BACKDROP -> {
                 val picker = host as? BackdropPickerOwner
                 if (picker == null) {
@@ -555,6 +577,14 @@ class LauncherSession(private val application: Application) {
 
     fun selectAndActivateTouchedSetting(host: ComponentActivity, surface: LauncherSurface, index: Int) {
         if (state.touchSelectSetting(surface, index)) activateSelection(host, surface)
+    }
+
+    internal fun activateAppItem(surface: LauncherSurface, app: LauncherApp, action: AppItemAction) {
+        val target = state.selectPointedApp(surface, app) ?: return
+        when (action) {
+            AppItemAction.OPEN -> openApp(target, surface)
+            AppItemAction.OPTIONS -> state.showAppContextMenu(surface, target)
+        }
     }
 
     fun launchSelected(surface: LauncherSurface) {

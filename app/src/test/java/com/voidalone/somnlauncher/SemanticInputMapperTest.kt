@@ -33,6 +33,31 @@ class SemanticInputMapperTest {
     }
 
     @Test
+    fun optionsKeyboardShortcutsOnlyDispatchInAppsWithoutAnActiveEditor() {
+        val mapper = SemanticInputMapper()
+        val menu = input(InputControl.KEY_MENU, origin = InputOrigin.KEYBOARD)
+        val f10 = input(InputControl.KEY_F10, origin = InputOrigin.KEYBOARD)
+        val shiftF10 = f10.copy(shiftOnly = true)
+
+        assertFalse(mapper.process(menu).consume)
+        assertFalse(mapper.process(f10, applicationsSearchShortcutEnabled = true).consume)
+        for (shortcut in listOf(menu, shiftF10)) {
+            assertFalse(mapper.process(
+                shortcut, textInputActive = true, applicationsSearchShortcutEnabled = true
+            ).consume)
+            assertEquals(LauncherCommand.CONTEXT_COMMANDS, mapper.process(
+                shortcut, applicationsSearchShortcutEnabled = true
+            ).command)
+            val repeat = mapper.process(shortcut.copy(repeatCount = 1))
+            assertTrue(repeat.consume)
+            assertNull(repeat.command)
+            val up = mapper.process(shortcut.copy(phase = InputPhase.UP, shiftOnly = false))
+            assertTrue(up.consume)
+            assertNull(up.command)
+        }
+    }
+
+    @Test
     fun directionalRepeatsRemainIntentionalButActionRepeatsDoNotActivate() {
         val mapper = SemanticInputMapper()
 
@@ -369,7 +394,9 @@ class SemanticInputMapperTest {
             InputControl.KEY_P to null,
             InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS,
             InputControl.BUTTON_START to null,
-            InputControl.KEY_T to null
+            InputControl.KEY_T to null,
+            InputControl.KEY_MENU to null,
+            InputControl.KEY_F10 to null
         )
         val bindings = LauncherCommandBindings()
 

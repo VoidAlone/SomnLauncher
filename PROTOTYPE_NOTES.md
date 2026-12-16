@@ -325,3 +325,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 - In Current and Rail + List, each Left/Right press moves by half the fully visible rows, rounded down with a one-row minimum. Selection and scroll move together to keep the highlight at the same height until an end clamps the scroll. If touch left the selection offscreen, the jump starts from the viewport midpoint instead. A clamped viewport that cannot move remains a no-op.
 - Grid, Up/Down, and list repeat and touch/fling gating are unchanged. Debug build and unit tests passed; the current jump distance was retained after Thor feedback.
+
+## Apps selection panel
+
+- **Settings → Apps Selection Panel** cycles **Auto** (right inspector on wide screens, compact bar below on narrow screens), **Compact bar** (always below), and **Hidden** (results use the freed space; the inspector can be restored by cycling back). Options, including App info, remain available with the panel hidden.
+- The setting is saved per logical display in the existing DataStore, independently of the drawer preset and theme. It leaves Apps selection, collection, and query intact. Only the changed display's viewport is invalidated; geometry-dependent commands wait for fresh measurements.
+- Tap or primary-click a row/tile to open that exact app on the clicked surface. Touch-hold or right-click it for Options instead. Both layouts share Compose click/long-click accessibility actions and lazy-scroll gesture cancellation. A/Enter and Select still follow logical focus; Menu and Shift+F10 add Apps-only Options shortcuts when a native editor is not focused.
+- Debug build and unit tests passed, including panel cycling, exact per-surface app targeting, and shortcut scope. Thor feedback confirmed that tapping to stop a fling works without an accidental launch. Physical mouse testing is still open.

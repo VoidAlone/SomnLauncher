@@ -64,7 +64,7 @@ internal fun ApplicationsPage(
     viewportTouchActive: Boolean,
     viewportTouchEpoch: Long,
     surface: LauncherSurface,
-    onSelect: (String) -> Unit,
+    onAppItemAction: (LauncherApp, AppItemAction) -> Unit,
     onActivate: () -> Unit,
     onRetryDiscovery: () -> Unit,
     onToggleFocus: () -> Unit,
@@ -79,11 +79,13 @@ internal fun ApplicationsPage(
     val configuration = LocalConfiguration.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val drawerLayout = state.appsDrawerLayouts[surface]
+        val selectionPanel = state.appsSelectionPanels[surface]
         val showRail = drawerLayout != AppsDrawerLayout.CURRENT && maxWidth >= 320.dp
-        val showSidePane = maxWidth >= SomnDensityTokens.WideBreakpoint
+        val wide = maxWidth >= SomnDensityTokens.WideBreakpoint
         val compact = maxHeight < SomnDensityTokens.CompactHeightBreakpoint
         val layoutIdentity = listOf(
             drawerLayout,
+            selectionPanel,
             showRail,
             maxWidth,
             maxHeight,
@@ -111,14 +113,14 @@ internal fun ApplicationsPage(
                         state, applicationIconLoader, applications, projectedApps, compact,
                         gridState, surface, viewportRegistry, viewportOwner, viewportEnabled,
                         viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
-                        layoutIdentity, onSelect
+                        layoutIdentity, onAppItemAction
                     )
                 } else {
                     ApplicationList(
                         state, applicationIconLoader, applications, projectedApps, compact,
                         listState, surface, viewportRegistry, viewportOwner, viewportEnabled,
                         viewportEnvironmentIdentity, viewportTouchActive, viewportTouchEpoch,
-                        layoutIdentity, onSelect
+                        layoutIdentity, onAppItemAction
                     )
                 }
             }
@@ -126,7 +128,8 @@ internal fun ApplicationsPage(
         AppsResultsPresentation(
             state = state,
             surface = surface,
-            showSidePane = showSidePane,
+            selectionPanel = selectionPanel,
+            wide = wide,
             onActivate = onActivate,
             onOptions = { state.toggleAppContextMenu(surface) },
             onToggleFocus = onToggleFocus
@@ -143,18 +146,21 @@ internal fun ApplicationsPage(
     }
 }
 
-/** All drawer layouts retain the same responsive selection controls. */
+/** All drawer layouts share the same selection controls. */
 @Composable
 private fun AppsResultsPresentation(
     state: LauncherState,
     surface: LauncherSurface,
-    showSidePane: Boolean,
+    selectionPanel: AppsSelectionPanel,
+    wide: Boolean,
     onActivate: () -> Unit,
     onOptions: () -> Unit,
     onToggleFocus: () -> Unit,
     results: @Composable (Modifier) -> Unit
 ) {
-    if (showSidePane) {
+    if (selectionPanel == AppsSelectionPanel.HIDDEN) {
+        results(Modifier.fillMaxSize())
+    } else if (selectionPanel.showsInspector(wide)) {
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Panel)
@@ -250,7 +256,7 @@ private fun ApplicationList(
     viewportTouchActive: Boolean,
     viewportTouchEpoch: Long,
     layoutIdentity: Any,
-    onSelect: (String) -> Unit
+    onAppItemAction: (LauncherApp, AppItemAction) -> Unit
 ) {
     val projectionIdentity = ApplicationsProjectionIdentity.of(
         projectedApps.map(LauncherApp::componentKey)
@@ -464,24 +470,26 @@ private fun ApplicationList(
                 val catalogIndex = state.apps.indexOfFirst {
                     it.componentKey == app.componentKey
                 }.coerceAtLeast(0)
-                ApplicationRow(
-                    app = app,
-                    applicationIconLoader = applicationIconLoader,
-                    catalogIndex = catalogIndex,
-                    isSelected = app.componentKey == applications.selectedComponentKey,
-                    compact = compact,
-                    compactDisambiguator = if (
-                        compact && projectedApps.count {
-                            it.label.equals(app.label, ignoreCase = true) &&
-                                it.packageName == app.packageName
-                        } > 1
-                    ) {
-                        app.component.shortClassName.removePrefix(".")
-                    } else {
-                        null
-                    },
-                    onSelect = onSelect
-                )
+                key(app.user) {
+                    ApplicationRow(
+                        app = app,
+                        applicationIconLoader = applicationIconLoader,
+                        catalogIndex = catalogIndex,
+                        isSelected = app.componentKey == applications.selectedComponentKey,
+                        compact = compact,
+                        compactDisambiguator = if (
+                            compact && projectedApps.count {
+                                it.label.equals(app.label, ignoreCase = true) &&
+                                    it.packageName == app.packageName
+                            } > 1
+                        ) {
+                            app.component.shortClassName.removePrefix(".")
+                        } else {
+                            null
+                        },
+                        onAppItemAction = onAppItemAction
+                    )
+                }
             }
         }
     }
@@ -684,7 +692,7 @@ private fun ApplicationRow(
     isSelected: Boolean,
     compact: Boolean,
     compactDisambiguator: String?,
-    onSelect: (String) -> Unit
+    onAppItemAction: (LauncherApp, AppItemAction) -> Unit
 ) {
     Row(
         Modifier
@@ -695,7 +703,7 @@ private fun ApplicationRow(
                 if (isSelected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
                 if (isSelected) SomnSelectionTokens.Border else Color.Transparent
             )
-            .clickable { onSelect(app.componentKey) }
+            .appItemActions(isSelected) { onAppItemAction(app, it) }
             .padding(
                 horizontal = SomnSpacing.Comfortable,
                 vertical = if (compact) {

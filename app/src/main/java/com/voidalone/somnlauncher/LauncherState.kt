@@ -122,6 +122,7 @@ fun normalizeSpaceConfiguration(input: SpaceConfigurationInput): SpaceConfigurat
 enum class SomnSettingsAction {
     OPEN_APPLICATIONS,
     CYCLE_APPS_DRAWER_LAYOUT,
+    CYCLE_APPS_SELECTION_PANEL,
     CHOOSE_BACKDROP,
     CLEAR_BACKDROP,
     FOCAL_LEFT,
@@ -140,6 +141,7 @@ internal fun orderedSettingsActions(
         if (applicationsEnabled) {
             add(SomnSettingsAction.OPEN_APPLICATIONS)
             add(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT)
+            add(SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL)
         }
         add(SomnSettingsAction.CHOOSE_BACKDROP)
         add(SomnSettingsAction.CLEAR_BACKDROP)
@@ -226,6 +228,8 @@ class LauncherState(
     var backdropSettings by mutableStateOf(BackdropSettings())
         private set
     internal var appsDrawerLayouts by mutableStateOf(AppsDrawerLayouts())
+        private set
+    internal var appsSelectionPanels by mutableStateOf(AppsSelectionPanels())
         private set
     internal var appContextMenu by mutableStateOf<AppContextMenu?>(null)
         private set
@@ -330,6 +334,10 @@ class LauncherState(
         appsDrawerLayouts = layouts
     }
 
+    internal fun updateAppsSelectionPanels(panels: AppsSelectionPanels) {
+        appsSelectionPanels = panels
+    }
+
     internal fun updateAppFolders(folders: List<AppFolder>) {
         appFolders = folders
         reconcileApplications()
@@ -378,9 +386,27 @@ class LauncherState(
         val current = surfaceState(surface)
         if (current.currentSpace != SpaceId.APPLICATIONS) return false
         if (projectedApps(surface).none { it.componentKey == componentKey }) return false
+        selectApplicationResult(surface, componentKey)
+        return true
+    }
+
+    /** Revalidate the rendered app before changing focus or invoking an action. */
+    internal fun selectPointedApp(surface: LauncherSurface, app: LauncherApp): LauncherApp? {
+        if (space(surface) != SpaceId.APPLICATIONS ||
+            appContextMenu?.source == surface || appFolderPicker?.surface == surface
+        ) return null
+        val currentApp = projectedApps(surface).firstOrNull {
+            it.componentKey == app.componentKey && (it.user === app.user || it.user == app.user)
+        } ?: return null
+        if (!activateForTouch(surface)) return null
+        selectApplicationResult(surface, currentApp.componentKey)
+        return currentApp
+    }
+
+    private fun selectApplicationResult(surface: LauncherSurface, componentKey: String) {
+        val current = surfaceState(surface)
         val next = current.applications.select(componentKey, applicationsCatalog(current.applications))
         updateSurface(surface, current.copy(applications = next))
-        return true
     }
 
     fun touchSelectSetting(surface: LauncherSurface, index: Int): Boolean {
@@ -460,6 +486,10 @@ class LauncherState(
         if (space(surface) != SpaceId.APPLICATIONS) return
         val app = selectedApp(surface) ?: return
         if (!activate(surface)) return
+        showAppContextMenu(surface, app)
+    }
+
+    internal fun showAppContextMenu(surface: LauncherSurface, app: LauncherApp) {
         val current = surfaceState(surface)
         if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
             // Hide the native editor while the overlay is open, but leave Search and its query

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,7 +52,7 @@ internal fun ApplicationGrid(
     viewportTouchActive: Boolean,
     viewportTouchEpoch: Long,
     layoutIdentity: Any,
-    onSelect: (String) -> Unit
+    onAppItemAction: (LauncherApp, AppItemAction) -> Unit
 ) {
     val projection = ApplicationsProjectionIdentity.of(projectedApps.map(LauncherApp::componentKey))
     val measurement = state.applicationsViewportMeasurementIdentity(surface)
@@ -145,8 +144,10 @@ internal fun ApplicationGrid(
             verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
         ) {
             items(projectedApps, key = LauncherApp::componentKey) { app ->
-                ApplicationTile(app, applicationIconLoader, compact, app.componentKey == selectedKey) {
-                    onSelect(app.componentKey)
+                key(app.user) {
+                    ApplicationTile(app, applicationIconLoader, compact, app.componentKey == selectedKey) {
+                        onAppItemAction(app, it)
+                    }
                 }
             }
         }
@@ -169,7 +170,7 @@ private fun ApplicationTile(
     applicationIconLoader: ApplicationIconLoader,
     compact: Boolean,
     selected: Boolean,
-    onSelect: () -> Unit
+    onAction: (AppItemAction) -> Unit
 ) {
     Column(
         Modifier
@@ -179,7 +180,7 @@ private fun ApplicationTile(
                 if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
                 if (selected) SomnSelectionTokens.Border else Color.Transparent
             )
-            .selectable(selected, onClick = onSelect)
+            .appItemActions(selected, onAction)
             .padding(SomnSpacing.Standard),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(SomnSpacing.Small)

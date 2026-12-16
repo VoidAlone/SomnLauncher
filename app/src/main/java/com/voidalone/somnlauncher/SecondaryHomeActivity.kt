@@ -84,8 +84,8 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                     applicationsViewportTouchActive = applicationsViewportTouchActive,
                     applicationsViewportTouchEpoch = applicationsViewportTouchEpoch,
                     surface = LauncherSurface.SECONDARY,
-                    onSelectApplication = {
-                        state.touchSelect(LauncherSurface.SECONDARY, it)
+                    onAppItemAction = { app, action ->
+                        session.activateAppItem(LauncherSurface.SECONDARY, app, action)
                     },
                     onSelectAndActivateSetting = {
                         session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, it)

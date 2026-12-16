@@ -21,7 +21,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun appsDrawerLayoutIsPerSurfaceAndKeepsFolderSearchAcrossSettingsDetour() {
+    fun appsDrawerPreferencesArePerSurfaceAndKeepFolderSearchAcrossSettingsDetour() {
         val state = activeSecondaryState()
         val bottom = LauncherSurface.SECONDARY
         val alpha = testApp("Alpha")
@@ -41,13 +41,39 @@ class LauncherStateTest {
         state.updateAppsDrawerLayouts(
             AppsDrawerLayouts(secondary = AppsDrawerLayout.fromStableId("rail_list"))
         )
+        state.updateAppsSelectionPanels(
+            AppsSelectionPanels(secondary = AppsSelectionPanel.fromStableId("hidden"))
+        )
         state.setSpace(bottom, SpaceId.APPLICATIONS)
 
         assertEquals(AppsDrawerLayout.CURRENT, state.appsDrawerLayouts[LauncherSurface.PRIMARY])
         assertEquals(AppsDrawerLayout.RAIL_LIST, state.appsDrawerLayouts[bottom])
+        assertEquals(AppsSelectionPanel.AUTO, state.appsSelectionPanels[LauncherSurface.PRIMARY])
+        assertEquals(AppsSelectionPanel.HIDDEN, state.appsSelectionPanels[bottom])
         assertEquals(before, state.applicationsState(bottom))
         state.handleBack(BackOrigin.SEMANTIC_INPUT, bottom, LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE)
         assertEquals(listOf(beta), state.projectedApps(bottom))
+    }
+
+    @Test
+    fun appsSelectionPanelDefaultsToAutoAndNeverShowsInspectorWhenNarrow() {
+        val auto = AppsSelectionPanel.fromStableId(null)
+        val compact = AppsSelectionPanel.fromStableId("compact_bar")
+        val hidden = AppsSelectionPanel.fromStableId("hidden")
+        assertEquals(AppsSelectionPanel.AUTO, auto)
+        assertEquals(auto, AppsSelectionPanel.fromStableId("unknown"))
+        assertEquals(auto, AppsSelectionPanel.fromStableId("auto"))
+        assertEquals(AppsSelectionPanel.COMPACT_BAR, compact)
+        assertEquals(compact, auto.next())
+        assertEquals(AppsSelectionPanel.HIDDEN, hidden)
+        assertEquals(hidden, compact.next())
+        assertEquals(auto, hidden.next())
+        assertTrue(auto.showsInspector(isWide = true))
+        assertFalse(auto.showsInspector(isWide = false))
+        assertFalse(compact.showsInspector(isWide = true))
+        assertFalse(compact.showsInspector(isWide = false))
+        assertFalse(hidden.showsInspector(isWide = true))
+        assertFalse(hidden.showsInspector(isWide = false))
     }
 
     @Test
@@ -174,6 +200,36 @@ class LauncherStateTest {
         assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
         assertSame(top, state.selectedApp(LauncherSurface.PRIMARY))
         assertNull(state.appContextMenu)
+    }
+
+    @Test
+    fun pointedAppOptionsUseTheExactVisibleAppOnThePointedSurface() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.showApps(listOf(alpha, beta))
+        state.updateApplicationsQuery(bottom, "alpha")
+
+        assertNull(state.selectPointedApp(bottom, beta))
+        assertEquals(top, state.logicalFocus)
+        state.updateApplicationsQuery(bottom, "")
+        val target = checkNotNull(state.selectPointedApp(bottom, beta))
+        state.showAppContextMenu(bottom, target)
+
+        assertEquals(bottom, state.logicalFocus)
+        assertSame(beta, state.selectedApp(bottom))
+        assertSame(alpha, state.selectedApp(top))
+        assertEquals(bottom, state.appContextMenu?.source)
+        assertSame(beta, state.appContextMenu?.app)
+        assertNull(state.selectPointedApp(bottom, alpha))
+        state.dismissAppContextMenu(bottom)
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
+        assertNull(state.selectPointedApp(bottom, beta))
+        assertEquals(top, state.logicalFocus)
     }
 
     @Test
@@ -419,6 +475,10 @@ class LauncherStateTest {
         )
         assertFalse(
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT in
+                state.settingsActions(LauncherSurface.PRIMARY)
+        )
+        assertFalse(
+            SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL in
                 state.settingsActions(LauncherSurface.PRIMARY)
         )
     }
@@ -892,13 +952,13 @@ class LauncherStateTest {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(9, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(10, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(10, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(11, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
 

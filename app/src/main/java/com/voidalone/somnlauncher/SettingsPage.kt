@@ -184,7 +184,8 @@ private fun SettingsActionsPanel(
         ) {
             itemsIndexed(actions) { index, action ->
                 val (title, detail) = settingsActionCopy(
-                    action, state.backdropSettings, state.appsDrawerLayouts[surface]
+                    action, state.backdropSettings, state.appsDrawerLayouts[surface],
+                    state.appsSelectionPanels[surface]
                 )
                 SelectableAction(
                     index,
@@ -201,11 +202,14 @@ private fun SettingsActionsPanel(
 private fun settingsActionCopy(
     action: SomnSettingsAction,
     settings: BackdropSettings,
-    drawerLayout: AppsDrawerLayout
+    drawerLayout: AppsDrawerLayout,
+    selectionPanel: AppsSelectionPanel
 ): Pair<String, String> = when (action) {
     SomnSettingsAction.OPEN_APPLICATIONS -> "OPEN APPLICATIONS" to "Switch this surface"
     SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> "APPS DRAWER LAYOUT" to
         "${drawerLayout.title} • Activate to switch this surface"
+    SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> "APPS SELECTION PANEL" to
+        "${selectionPanel.title} • Activate to switch this surface"
     SomnSettingsAction.CHOOSE_BACKDROP -> "CHOOSE BACKDROP" to "Select one static image"
     SomnSettingsAction.CLEAR_BACKDROP -> "CLEAR BACKDROP" to
         if (settings.uri == null) "Solid fallback already active" else "Return to solid fallback"

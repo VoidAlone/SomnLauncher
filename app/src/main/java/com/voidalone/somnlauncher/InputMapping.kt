@@ -15,7 +15,8 @@ enum class InputControl {
     BUTTON_A, DPAD_CENTER, ENTER, SPACE,
     BUTTON_B, BACK, ESCAPE,
     BUTTON_Y, KEY_F, BUTTON_X, KEY_P,
-    BUTTON_SELECT, BUTTON_START, KEY_T
+    BUTTON_SELECT, BUTTON_START, KEY_T,
+    KEY_MENU, KEY_F10
 }
 
 data class RawKeyInput(
@@ -25,7 +26,8 @@ data class RawKeyInput(
     val eventTime: Long,
     val source: Int = 0,
     val deviceId: Int = UNKNOWN_INPUT_DEVICE_ID,
-    val ctrlPressed: Boolean = false
+    val ctrlPressed: Boolean = false,
+    val shiftOnly: Boolean = false
 )
 
 data class NormalizedKeyInput(
@@ -35,7 +37,8 @@ data class NormalizedKeyInput(
     val eventTime: Long,
     val origin: InputOrigin,
     val deviceId: Int,
-    val ctrlPressed: Boolean = false
+    val ctrlPressed: Boolean = false,
+    val shiftOnly: Boolean = false
 )
 
 const val UNKNOWN_INPUT_DEVICE_ID = Int.MIN_VALUE
@@ -44,7 +47,9 @@ object AndroidKeyNormalizer {
     fun normalize(event: KeyEvent): NormalizedKeyInput? = normalize(
         RawKeyInput(
             event.keyCode, event.action, event.repeatCount, event.eventTime, event.source,
-            event.deviceId, ctrlPressed = event.hasModifiers(KeyEvent.META_CTRL_ON)
+            event.deviceId,
+            ctrlPressed = event.hasModifiers(KeyEvent.META_CTRL_ON),
+            shiftOnly = event.hasModifiers(KeyEvent.META_SHIFT_ON)
         )
     )
 
@@ -76,6 +81,8 @@ object AndroidKeyNormalizer {
             KeyEvent.KEYCODE_BUTTON_SELECT -> InputControl.BUTTON_SELECT
             KeyEvent.KEYCODE_BUTTON_START -> InputControl.BUTTON_START
             KeyEvent.KEYCODE_T -> InputControl.KEY_T
+            KeyEvent.KEYCODE_MENU -> InputControl.KEY_MENU
+            KeyEvent.KEYCODE_F10 -> InputControl.KEY_F10
             else -> return null
         }
         val phase = when (event.action) {
@@ -95,7 +102,8 @@ object AndroidKeyNormalizer {
                 else -> InputOrigin.OTHER
             },
             deviceId = event.deviceId,
-            ctrlPressed = event.ctrlPressed
+            ctrlPressed = event.ctrlPressed,
+            shiftOnly = event.shiftOnly
         )
     }
 }
@@ -208,6 +216,16 @@ class SemanticInputMapper(
         } else {
             // The IME/window may have taken the previous key-up after focus changed.
             pressedAppsShortcuts.remove(pressedControl)
+        }
+        if (input.control == InputControl.KEY_MENU || input.control == InputControl.KEY_F10) {
+            val opensOptions = input.control == InputControl.KEY_MENU || input.shiftOnly
+            if (applicationsSearchShortcutEnabled && !textInputActive && opensOptions &&
+                input.phase == InputPhase.DOWN && input.repeatCount == 0
+            ) {
+                pressedAppsShortcuts += pressedControl
+                return SemanticInputResult(LauncherCommand.CONTEXT_COMMANDS, true, input.control)
+            }
+            return SemanticInputResult(null, consume = false, control = input.control)
         }
         val searchShortcut = input.control == InputControl.BUTTON_X ||
             (input.control == InputControl.KEY_F && input.origin == InputOrigin.KEYBOARD && input.ctrlPressed)
