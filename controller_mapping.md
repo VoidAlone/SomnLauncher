@@ -3,7 +3,7 @@
 ## Controller Intuition Mapping
 
 Historical brainstorming retained for context. Current shell decision: Y changes logical
-primary/secondary focus; X toggles global search and Start opens the folder picker in Apps.
+primary/secondary focus; X toggles global search and Start or F8 opens the folder picker in Apps.
 P and T remain unbound.
 
 ### Bumpers
@@ -27,7 +27,8 @@ Maybe chorded with another button to toggle recent activity or cycle through act
 
 ### Start
 
-Opens the provisional folder browser in Apps, even when the current collection is empty.
+Opens the folder picker in Apps, even when the current collection is empty.
+Select **Manage folders…** for rename or confirmed deletion.
 
 ### Face Buttons
 

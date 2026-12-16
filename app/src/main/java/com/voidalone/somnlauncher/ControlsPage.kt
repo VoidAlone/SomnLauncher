@@ -19,7 +19,7 @@ internal enum class ControlsShortcut(val label: String, val binding: String) {
     BACK("Back", "B / Esc / Android Back"),
     SPACES("Previous / next space", "L1 / R1 or [ / ]"),
     FOLDERS("Previous / next Apps folder", "L2 / R2"),
-    PICKER("Apps: folder picker", "Start"),
+    PICKER("Apps: folder picker", "Start / F8"),
     SEARCH("Apps: search", "X / Ctrl+F"),
     DISPLAY("Switch display focus", "Y / F"),
     POINTER_OPEN("Open an app", "Tap or left-click it"),

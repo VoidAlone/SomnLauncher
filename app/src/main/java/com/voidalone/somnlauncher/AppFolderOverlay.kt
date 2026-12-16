@@ -28,6 +28,10 @@ internal fun AppFolderOverlay(
     val colors = LocalSomnAppearance.current.colors
     val draft = picker.draft
     val title = when {
+        picker.page == AppFolderPage.MANAGE -> "Manage folders"
+        picker.page == AppFolderPage.ACTIONS -> picker.folderName.orEmpty()
+        picker.page == AppFolderPage.RENAME -> "Rename folder"
+        picker.page == AppFolderPage.DELETE -> "Delete folder?"
         draft != null -> "New folder"
         picker.app != null -> "Add ${picker.app.label} to folder"
         else -> "App folders"
@@ -36,12 +40,26 @@ internal fun AppFolderOverlay(
         picker.error?.let { Text(it, color = colors.error) }
         if (picker.saving) Text("Saving…", color = colors.mutedText)
         if (draft == null) {
+            if (picker.page == AppFolderPage.MANAGE && folders.isEmpty()) {
+                Text("No folders to manage", color = colors.mutedText)
+            }
+            if (picker.page == AppFolderPage.DELETE) {
+                Text(
+                    "Delete “${picker.folderName}”? Apps stay in All Apps and other folders.",
+                    color = colors.primaryText
+                )
+            }
             picker.choices(folders).forEachIndexed { index, choice ->
                 val label = when (choice) {
                     AppFolderChoice.AllApps -> "All Apps"
                     is AppFolderChoice.Folder -> choice.name
                     AppFolderChoice.NewFolder -> "New folder…"
-                    else -> return@forEachIndexed
+                    AppFolderChoice.Manage -> "Manage folders…"
+                    AppFolderChoice.Rename -> "Rename…"
+                    AppFolderChoice.Delete -> "Delete…"
+                    AppFolderChoice.ConfirmDelete -> "Delete folder"
+                    AppFolderChoice.Cancel -> if (picker.page == AppFolderPage.DELETE) "Cancel" else "Back"
+                    AppFolderChoice.Save -> return@forEachIndexed
                 }
                 AppActionRow(label, index == picker.highlighted, !picker.saving) { onChoice(choice) }
             }
@@ -70,7 +88,8 @@ internal fun AppFolderOverlay(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onChoice(AppFolderChoice.Save) })
             )
-            AppActionRow("Create and add  ·  A", active = false, enabled = !picker.saving) {
+            val saveLabel = if (picker.page == AppFolderPage.RENAME) "Rename  ·  A" else "Create and add  ·  A"
+            AppActionRow(saveLabel, active = false, enabled = !picker.saving) {
                 onChoice(AppFolderChoice.Save)
             }
             AppActionRow("Cancel  ·  B", active = false, enabled = !picker.saving) {

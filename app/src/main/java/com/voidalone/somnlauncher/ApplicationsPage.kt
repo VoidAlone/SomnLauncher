@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -220,14 +222,17 @@ private fun AppsCollectionRail(
             .selectableGroup()
     ) {
         item(key = 1) {
-            AppsCollectionItem("All Apps", activeFolder == null) {
-                state.touchChooseAppCollection(surface, null)
-            }
+            AppsCollectionItem(
+                "All Apps", activeFolder == null,
+                onSelect = { state.touchChooseAppCollection(surface, null) }
+            )
         }
         items(state.appFolders, key = AppFolder::name) { folder ->
-            AppsCollectionItem(folder.name, activeFolder == folder.name) {
-                state.touchChooseAppCollection(surface, folder.name)
-            }
+            AppsCollectionItem(
+                folder.name, activeFolder == folder.name,
+                onSelect = { state.touchChooseAppCollection(surface, folder.name) },
+                onOptions = { state.touchOpenAppFolderActions(surface, folder.name) }
+            )
         }
     }
 }
@@ -265,14 +270,17 @@ private fun AppsCollectionStrip(
         horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard, Alignment.CenterHorizontally)
     ) {
         item(key = 1) {
-            AppsCollectionItem("All Apps", activeFolder == null, chip = true) {
-                state.touchChooseAppCollection(surface, null)
-            }
+            AppsCollectionItem(
+                "All Apps", activeFolder == null, chip = true,
+                onSelect = { state.touchChooseAppCollection(surface, null) }
+            )
         }
         items(folders, key = AppFolder::name) { folder ->
-            AppsCollectionItem(folder.name, activeFolder == folder.name, chip = true) {
-                state.touchChooseAppCollection(surface, folder.name)
-            }
+            AppsCollectionItem(
+                folder.name, activeFolder == folder.name, chip = true,
+                onSelect = { state.touchChooseAppCollection(surface, folder.name) },
+                onOptions = { state.touchOpenAppFolderActions(surface, folder.name) }
+            )
         }
     }
 }
@@ -282,7 +290,8 @@ private fun AppsCollectionItem(
     label: String,
     selected: Boolean,
     chip: Boolean = false,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    onOptions: (() -> Unit)? = null
 ) {
     val appearance = LocalSomnAppearance.current
     val colors = appearance.colors
@@ -311,7 +320,14 @@ private fun AppsCollectionItem(
                 },
                 appearance.itemShape
             )
-            .selectable(selected = selected, role = Role.Tab, onClick = onSelect)
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                role = Role.Tab,
+                onLongClickLabel = if (onOptions != null) "Folder options" else null,
+                onLongClick = onOptions,
+                onClick = onSelect
+            )
+            .mouseItemClicks(onPrimaryClick = onSelect, onSecondaryClick = onOptions)
             .padding(
                 horizontal = if (chip) SomnSpacing.Panel else SomnSpacing.Compact,
                 vertical = if (chip) 0.dp else SomnSpacing.Compact
@@ -617,18 +633,21 @@ private fun ApplicationsResultsFrame(
     }
     val frameBorder = if (softGrid) colors.border.copy(alpha = 0.45f) else colors.border
     Column(frame.border(SomnBorderTokens.StandardWidth, frameBorder, appearance.panelShape)) {
-        ApplicationSearch(
-            applications = applications,
-            resultCount = resultCount,
-            totalCount = if (applications.query.isEmpty()) resultCount else state.apps.size,
-            compact = compact,
-            softGrid = softGrid,
-            onQueryChange = onQueryChange,
-            onSearchTouch = onSearchTouch,
-            onConsumeImeRequest = onConsumeImeRequest,
-            onTextInputActiveChanged = onTextInputActiveChanged,
-            inputSuspended = menuOpen
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ApplicationSearch(
+                modifier = Modifier.weight(1f),
+                applications = applications,
+                resultCount = resultCount,
+                totalCount = if (applications.query.isEmpty()) resultCount else state.apps.size,
+                compact = compact,
+                softGrid = softGrid,
+                onQueryChange = onQueryChange,
+                onSearchTouch = onSearchTouch,
+                onConsumeImeRequest = onConsumeImeRequest,
+                onTextInputActiveChanged = onTextInputActiveChanged,
+                inputSuspended = menuOpen
+            )
+        }
         if (showFoldersButton) {
             val collectionLabel = when {
                 applications.folderSearch != null -> "All Apps (search)"

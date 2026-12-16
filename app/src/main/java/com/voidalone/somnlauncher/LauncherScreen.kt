@@ -3,6 +3,7 @@ package com.voidalone.somnlauncher
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 
 @Composable
 internal fun LauncherScreen(
@@ -51,21 +52,30 @@ internal fun LauncherScreen(
                 )
             }
             if (picker != null) {
-                AppFolderOverlay(
-                    picker = picker,
-                    folders = state.appFolders,
-                    onDraftChange = {
-                        val current = state.appFolderPicker
-                        if (current?.surface == surface && !current.saving && current.draft != null) {
-                            state.updateAppFolderPicker(current.copy(draft = it, error = null))
+                key(picker.pageToken) {
+                    AppFolderOverlay(
+                        picker = picker,
+                        folders = state.appFolders,
+                        onDraftChange = {
+                            val current = state.appFolderPicker
+                            if (current != null && current.pageToken === picker.pageToken &&
+                                !current.saving && current.draft != null
+                            ) {
+                                state.updateAppFolderPicker(current.copy(draft = it, error = null))
+                            }
+                        },
+                        onTextInputActiveChanged = onTextInputActiveChanged,
+                        onChoice = {
+                            if (state.appFolderPicker?.pageToken === picker.pageToken) onAppFolderChoice(it)
+                        },
+                        onDismiss = {
+                            val current = state.appFolderPicker
+                            if (current != null && current.pageToken === picker.pageToken && !current.saving) {
+                                state.dismissAppFolderPicker(surface)
+                            }
                         }
-                    },
-                    onTextInputActiveChanged = onTextInputActiveChanged,
-                    onChoice = onAppFolderChoice,
-                    onDismiss = {
-                        if (state.appFolderPicker?.saving == false) state.dismissAppFolderPicker(surface)
-                    }
-                )
+                    )
+                }
             }
         }
     ) {

@@ -321,6 +321,7 @@ class SemanticInputMapperTest {
             InputControl.BUTTON_X,
             InputControl.KEY_P,
             InputControl.BUTTON_START,
+            InputControl.KEY_F8,
             InputControl.KEY_T
         ).forEach { control ->
             assertNull(LauncherCommandBindings().command(control))
@@ -330,15 +331,17 @@ class SemanticInputMapperTest {
     }
 
     @Test
-    fun startOpensAppsFolderPickerOnceEvenWithEditorActive() {
+    fun startAndF8OpenAppsFolderPickerOnceEvenWithEditorActive() {
         val mapper = SemanticInputMapper()
-        val start = input(InputControl.BUTTON_START)
-        assertEquals(
-            LauncherCommand.BROWSE_APP_FOLDERS,
-            mapper.process(start, textInputActive = true, applicationsSearchShortcutEnabled = true).command
-        )
-        assertNull(mapper.process(start.copy(repeatCount = 1), applicationsSearchShortcutEnabled = true).command)
-        assertTrue(mapper.process(start.copy(phase = InputPhase.UP)).consume)
+        val shortcuts = listOf(input(InputControl.BUTTON_START), input(InputControl.KEY_F8, origin = InputOrigin.KEYBOARD))
+        for (shortcut in shortcuts) {
+            assertEquals(
+                LauncherCommand.BROWSE_APP_FOLDERS,
+                mapper.process(shortcut, textInputActive = true, applicationsSearchShortcutEnabled = true).command
+            )
+            assertNull(mapper.process(shortcut.copy(repeatCount = 1), applicationsSearchShortcutEnabled = true).command)
+            assertTrue(mapper.process(shortcut.copy(phase = InputPhase.UP)).consume)
+        }
     }
 
     @Test
@@ -427,6 +430,7 @@ class SemanticInputMapperTest {
             InputControl.BUTTON_START to null,
             InputControl.KEY_T to null,
             InputControl.KEY_MENU to null,
+            InputControl.KEY_F8 to null,
             InputControl.KEY_F10 to null
         )
         val bindings = LauncherCommandBindings()

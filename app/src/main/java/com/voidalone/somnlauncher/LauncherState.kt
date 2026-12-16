@@ -383,23 +383,29 @@ class LauncherState(
         immersiveModes = modes
     }
 
-    internal fun updateAppFolders(folders: List<AppFolder>) {
+    internal fun updateAppFolders(folders: List<AppFolder>, rename: AppFolderRename? = null) {
+        val previous = appFolders
+        if (previous == folders && (rename == null || rename.from == rename.name)) return
         appFolders = folders
-        reconcileApplications()
+        appFolderPicker = appFolderPicker?.reconcileFolders(previous, folders)
+        reconcileApplications(rename)
         if (appContextMenu?.highlighted == AppContextAction.REMOVE_FROM_FOLDER &&
             !appContextActionEnabled(AppContextAction.REMOVE_FROM_FOLDER)
         ) moveAppContextSelection(-1)
     }
 
-    private fun reconcileApplications() {
+    private fun reconcileApplications(rename: AppFolderRename? = null) {
         LauncherSurface.entries.forEach { surface ->
             val current = surfaceState(surface)
             val applications = current.applications
-            val repaired = if (applications.folderName != null && appFolders.none {
-                    it.name == applications.folderName
-                }) {
-                applications.leaveFolderSearch().copy(folderName = null)
-            } else applications
+            val name = applications.folderName
+            val repaired = when {
+                name == null -> applications
+                rename != null && name == rename.from -> applications.copy(folderName = rename.name)
+                appFolders.none { it.name == name } ->
+                    applications.copy(folderName = null, folderSearch = null)
+                else -> applications
+            }
             updateSurface(surface, current.copy(
                 applications = repaired.reconcile(applicationsCatalog(repaired))
             ))
@@ -607,7 +613,7 @@ class LauncherState(
     }
 
     internal fun browseAppFolders(surface: LauncherSurface = logicalFocus) {
-        if (space(surface) != SpaceId.APPLICATIONS || !activate(surface)) return
+        if (appFolderPicker?.saving == true || space(surface) != SpaceId.APPLICATIONS || !activate(surface)) return
         if (dismissAppFolderPicker(surface)) return
         val current = surfaceState(surface)
         if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
@@ -633,11 +639,29 @@ class LauncherState(
         if (appFolderPicker?.surface == picker.surface) appFolderPicker = picker
     }
 
+    internal fun backAppFolderPicker(picker: AppFolderPicker) {
+        if (appFolderPicker !== picker || picker.saving) return
+        appFolderPicker = picker.back(appFolders)
+    }
+
+    internal fun touchOpenAppFolderActions(surface: LauncherSurface, name: String) {
+        if (appFolderPicker?.saving == true || !canPointAtAppCollection(surface, name) ||
+            !activateForTouch(surface)
+        ) return
+        appFolderPicker = AppFolderPicker(
+            surface, page = AppFolderPage.ACTIONS, folderName = name, directActions = true
+        )
+    }
+
     internal fun touchChooseAppCollection(surface: LauncherSurface, name: String?) {
-        if (space(surface) == SpaceId.APPLICATIONS && activateForTouch(surface)) {
+        if (canPointAtAppCollection(surface, name) && activateForTouch(surface)) {
             chooseAppCollection(surface, name)
         }
     }
+
+    private fun canPointAtAppCollection(surface: LauncherSurface, name: String?): Boolean =
+        space(surface) == SpaceId.APPLICATIONS && appContextMenu?.source != surface &&
+            appFolderPicker?.surface != surface && (name == null || appFolders.any { it.name == name })
 
     internal fun cycleAppCollection(delta: Int) {
         val surface = logicalFocus
@@ -857,13 +881,7 @@ class LauncherState(
         }
         val picker = appFolderPicker?.takeIf { it.surface == targetSurface }
         if (picker != null) {
-            if (!picker.saving) {
-                if (picker.draft != null) {
-                    updateAppFolderPicker(picker.copy(draft = null, error = null))
-                } else {
-                    dismissAppFolderPicker(targetSurface)
-                }
-            }
+            backAppFolderPicker(picker)
             return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
         }
         if (closeSettingsCategory(targetSurface)) {

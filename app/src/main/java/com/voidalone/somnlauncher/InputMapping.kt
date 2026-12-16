@@ -17,7 +17,7 @@ enum class InputControl {
     BUTTON_B, BACK, ESCAPE,
     BUTTON_Y, KEY_F, BUTTON_X, KEY_P,
     BUTTON_SELECT, BUTTON_START, KEY_T,
-    KEY_MENU, KEY_F10
+    KEY_MENU, KEY_F8, KEY_F10
 }
 
 data class RawKeyInput(
@@ -85,6 +85,7 @@ object AndroidKeyNormalizer {
             KeyEvent.KEYCODE_BUTTON_START -> InputControl.BUTTON_START
             KeyEvent.KEYCODE_T -> InputControl.KEY_T
             KeyEvent.KEYCODE_MENU -> InputControl.KEY_MENU
+            KeyEvent.KEYCODE_F8 -> InputControl.KEY_F8
             KeyEvent.KEYCODE_F10 -> InputControl.KEY_F10
             else -> return null
         }
@@ -140,7 +141,7 @@ class LauncherCommandBindings(
             InputControl.ESCAPE to LauncherCommand.BACK,
             InputControl.BUTTON_Y to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
             InputControl.KEY_F to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
-            // X, Ctrl+F and Start are scoped bindings in SemanticInputMapper.
+            // X, Ctrl+F, Start and F8 are scoped bindings in SemanticInputMapper.
             InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS
         )
     }
@@ -237,7 +238,9 @@ class SemanticInputMapper(
             InputControl.RIGHT_TRIGGER -> LauncherCommand.NEXT_APP_COLLECTION
             else -> null
         }
-        if (searchShortcut || input.control == InputControl.BUTTON_START || collectionShortcut != null) {
+        val folderPickerShortcut = input.control == InputControl.BUTTON_START ||
+            input.control == InputControl.KEY_F8
+        if (searchShortcut || folderPickerShortcut || collectionShortcut != null) {
             if (!applicationsSearchShortcutEnabled || (collectionShortcut != null && textInputActive)) {
                 return SemanticInputResult(null, consume = false, control = input.control)
             }

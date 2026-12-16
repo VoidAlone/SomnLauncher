@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 internal fun ApplicationSearch(
+    modifier: Modifier,
     applications: ApplicationsState,
     resultCount: Int,
     totalCount: Int,
@@ -71,8 +71,7 @@ internal fun ApplicationSearch(
     val appearance = LocalSomnAppearance.current
     val colors = appearance.colors
     Row(
-        Modifier
-            .fillMaxWidth()
+        modifier
             .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
             .background(
                 if (searchTargeted) colors.selection else colors.raisedPanel,
@@ -135,7 +134,8 @@ internal fun ApplicationSearch(
                             "LABEL OR PACKAGE",
                             color = colors.mutedText,
                             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-                            fontSize = SomnTypographyRoles.Metadata.fontSize
+                            fontSize = SomnTypographyRoles.Metadata.fontSize,
+                            maxLines = 1
                         )
                     }
                     innerTextField()

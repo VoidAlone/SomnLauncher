@@ -4,22 +4,27 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class AppFolderEditResult(val folders: List<AppFolder>, val error: String?)
+
 internal class AppFolderPreferences(context: Context) {
     private val store = context.applicationContext.somnPreferences
-    val folders = store.data.map { decode(it[FOLDERS]) }.distinctUntilChanged()
+    val folderChanges = store.data.map { it[FOLDERS] }.distinctUntilChanged()
 
-    suspend fun add(name: String, key: String, create: Boolean): String? = update { folders ->
+    suspend fun currentFolders(): List<AppFolder> = decode(folderChanges.first())
+
+    suspend fun add(name: String, key: String, create: Boolean) = update { folders ->
         if (create) {
             val error = appFolderNameError(name, folders)
             if (error == null) folders.add(AppFolder(name, setOf(key)))
             error
         } else {
             val index = folders.indexOfFirst { it.name == name }
-            if (index < 0) "Folder is no longer available"
+            if (index < 0) FOLDER_UNAVAILABLE
             else {
                 val folder = folders[index]
                 folders[index] = folder.copy(memberKeys = folder.memberKeys + key)
@@ -37,12 +42,17 @@ internal class AppFolderPreferences(context: Context) {
         null
     }
 
-    private suspend fun update(change: (MutableList<AppFolder>) -> String?): String? {
+    suspend fun rename(rename: AppFolderRename) = update(rename::applyTo)
+
+    suspend fun delete(name: String) = update { deleteAppFolder(it, name) }
+
+    private suspend fun update(change: (MutableList<AppFolder>) -> String?): AppFolderEditResult {
         var error: String? = null
-        store.edit { preferences ->
-            val folders = decode(preferences[FOLDERS]).toMutableList()
+        val updated = store.edit { preferences ->
+            val previous = decode(preferences[FOLDERS])
+            val folders = previous.toMutableList()
             error = change(folders)
-            if (error == null) {
+            if (error == null && folders != previous) {
                 preferences[FOLDERS] = JSONArray().apply {
                     folders.forEach { folder ->
                         put(JSONObject().put("name", folder.name).put("members", JSONArray(folder.memberKeys)))
@@ -50,7 +60,7 @@ internal class AppFolderPreferences(context: Context) {
                 }.toString()
             }
         }
-        return error
+        return AppFolderEditResult(decode(updated[FOLDERS]), error)
     }
 
     private companion object {

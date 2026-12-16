@@ -34,23 +34,33 @@ internal fun Modifier.appItemActions(
             onLongClick = { dispatch(AppItemAction.OPTIONS) },
             onClick = { dispatch(AppItemAction.OPEN) }
         )
-        // Handle mouse buttons first in the Main pass (inner modifier). Otherwise Android's
-        // combinedClickable treats a secondary button like a primary touch down.
-        .pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                if (down.type != PointerType.Mouse) return@awaitEachGesture
-                val action = when {
-                    currentEvent.buttons.isSecondaryPressed -> AppItemAction.OPTIONS
-                    currentEvent.buttons.isPrimaryPressed -> AppItemAction.OPEN
-                    else -> null
-                }
-                down.consume()
-                val up = waitForUpOrCancellation()
-                if (up != null && action != null) {
-                    up.consume()
-                    dispatch(action)
-                }
+        .mouseItemClicks(
+            onPrimaryClick = { dispatch(AppItemAction.OPEN) },
+            onSecondaryClick = { dispatch(AppItemAction.OPTIONS) }
+        )
+}
+
+@Composable
+internal fun Modifier.mouseItemClicks(
+    onPrimaryClick: () -> Unit,
+    onSecondaryClick: (() -> Unit)?
+): Modifier {
+    val primary by rememberUpdatedState(onPrimaryClick)
+    val secondary by rememberUpdatedState(onSecondaryClick)
+    // Run inside combinedClickable so a mouse press never also looks like a touch press.
+    // Leave touch and scroll events to the lazy container and its usual gesture arbitration.
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            if (down.type != PointerType.Mouse) return@awaitEachGesture
+            val secondaryPressed = currentEvent.buttons.isSecondaryPressed
+            val primaryPressed = currentEvent.buttons.isPrimaryPressed
+            down.consume()
+            val up = waitForUpOrCancellation()
+            if (up != null && (secondaryPressed || primaryPressed)) {
+                up.consume()
+                if (secondaryPressed) secondary?.invoke() else primary()
             }
         }
+    }
 }

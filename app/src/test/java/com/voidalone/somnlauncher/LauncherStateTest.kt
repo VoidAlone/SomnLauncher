@@ -142,7 +142,7 @@ class LauncherStateTest {
         assertNull(state.selectedApp(top))
         state.browseAppFolders()
         assertEquals(
-            listOf(AppFolderChoice.AllApps, AppFolderChoice.Folder("Tools")),
+            listOf(AppFolderChoice.AllApps, AppFolderChoice.Folder("Tools"), AppFolderChoice.Manage),
             state.appFolderPicker?.choices(state.appFolders)
         )
         state.chooseAppCollection(top, null)
@@ -154,6 +154,155 @@ class LauncherStateTest {
         state.updateAppFolders(listOf(folder.copy(memberKeys = emptySet())))
         assertNull(state.selectedApp(bottom))
         assertEquals(listOf(alpha, beta), state.projectedApps(top))
+    }
+
+    @Test
+    fun renameFollowsTheViewedAndSearchReturnFolderWithoutResettingEitherDisplay() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        val gamma = testApp("Gamma")
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.showApps(listOf(alpha, beta, gamma))
+        val folders = mutableListOf(AppFolder("Tools", setOf(beta.componentKey, gamma.componentKey)))
+        state.updateAppFolders(folders.toList())
+        for (surface in listOf(top, bottom)) {
+            state.chooseAppCollection(surface, "Tools")
+            state.select(surface, 1)
+        }
+        state.touchSearch(bottom)
+        state.updateApplicationsQuery(bottom, "alpha")
+        val previousTop = state.applicationsState(top)
+        val previousBottom = state.applicationsState(bottom)
+        val rename = AppFolderRename("Tools", "Utilities")
+        assertNull(rename.applyTo(folders))
+        state.updateAppFolders(folders.toList(), rename)
+        state.updateAppFolders(folders.toList()) // Observer can echo the committed list.
+
+        assertEquals(previousTop.copy(folderName = "Utilities"), state.applicationsState(top))
+        assertEquals(previousBottom.copy(folderName = "Utilities"), state.applicationsState(bottom))
+        assertSame(gamma, state.selectedApp(top))
+        assertSame(alpha, state.selectedApp(bottom))
+        assertFalse(state.toggleApplicationsSearch())
+        assertSame(gamma, state.selectedApp(bottom))
+        assertEquals("Utilities", state.viewedFolder(bottom)?.name)
+    }
+
+    @Test
+    fun deleteFallsBackOnlyOnAffectedDisplaysAndKeepsAnOngoingGlobalQuery() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.showApps(listOf(alpha, beta))
+        val shared = AppFolder("Shared", setOf(beta.componentKey))
+        val folders = mutableListOf(AppFolder("Tools", setOf(beta.componentKey)), shared)
+        state.updateAppFolders(folders.toList())
+        state.chooseAppCollection(top, "Tools")
+        state.chooseAppCollection(bottom, "Shared")
+        state.touchSearch(bottom)
+        state.updateApplicationsQuery(bottom, "beta")
+        val unrelated = state.applicationsState(bottom)
+
+        assertNull(deleteAppFolder(folders, "Tools"))
+        state.updateAppFolders(folders.toList())
+        assertNull(state.viewedFolder(top))
+        assertEquals(listOf(alpha, beta), state.projectedApps(top))
+        assertSame(beta, state.selectedApp(top))
+        assertEquals(listOf(shared), state.appFolders)
+        assertEquals(unrelated, state.applicationsState(bottom))
+
+        assertNull(deleteAppFolder(folders, "Shared"))
+        state.updateAppFolders(folders.toList())
+        assertEquals(unrelated.copy(folderName = null, folderSearch = null), state.applicationsState(bottom))
+        assertEquals(listOf(beta), state.projectedApps(bottom))
+        assertEquals(listOf(alpha, beta), state.apps)
+    }
+
+    @Test
+    fun deleteConfirmationDefaultsToCancelAndStaleTargetReturnsToManageList() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        val folder = AppFolder("Tools", emptySet())
+        state.updateAppFolders(listOf(folder))
+        state.browseAppFolders()
+        val picker = checkNotNull(state.appFolderPicker)
+        val confirmation = picker.goTo(AppFolderPage.DELETE, folder.name)
+        state.updateAppFolderPicker(confirmation)
+        assertEquals(AppFolderChoice.Cancel, confirmation.choices(state.appFolders)[confirmation.highlighted])
+
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertEquals(AppFolderPage.ACTIONS, state.appFolderPicker?.page)
+        assertEquals(listOf(folder), state.appFolders)
+        state.updateAppFolderPicker(confirmation)
+        state.updateAppFolders(emptyList())
+        assertEquals(AppFolderPage.MANAGE, state.appFolderPicker?.page)
+        assertEquals(FOLDER_UNAVAILABLE, state.appFolderPicker?.error)
+        assertTrue(confirmation.pageToken !== state.appFolderPicker?.pageToken)
+    }
+
+    @Test
+    fun directFolderActionsPreserveCollectionAndQueryAndBackReturnsToApps() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val app = testApp("Alpha")
+        state.showApps(listOf(app))
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.updateAppFolders(listOf(AppFolder("Tools", setOf(app.componentKey)), AppFolder("Games", emptySet())))
+        state.touchChooseAppCollection(surface, "Tools")
+        state.touchSearch(surface)
+        state.updateApplicationsQuery(surface, "alpha")
+        val appsBefore = state.applicationsState(surface)
+
+        state.touchOpenAppFolderActions(surface, "Games")
+        val actions = checkNotNull(state.appFolderPicker)
+        assertEquals(AppFolderPage.ACTIONS, actions.page)
+        assertEquals("Games", actions.folderName)
+        assertEquals(appsBefore, state.applicationsState(surface))
+
+        state.touchOpenAppFolderActions(surface, "Tools")
+        state.touchChooseAppCollection(surface, "Games")
+        assertSame(actions, state.appFolderPicker)
+        assertEquals(appsBefore, state.applicationsState(surface))
+
+        state.updateAppFolderPicker(actions.goTo(AppFolderPage.RENAME, "Games", draft = "Games"))
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertEquals(AppFolderPage.ACTIONS, state.appFolderPicker?.page)
+        assertEquals("Games", state.appFolderPicker?.folderName)
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertNull(state.appFolderPicker)
+        assertEquals(appsBefore, state.applicationsState(surface))
+
+        state.browseAppFolders(surface)
+        assertEquals(AppFolderPage.PICK, state.appFolderPicker?.page)
+        assertEquals(AppFolderChoice.Manage, state.appFolderPicker?.choices(state.appFolders)?.last())
+    }
+
+    @Test
+    fun directFolderActionsRejectNonFoldersAndDismissWhenTargetDisappears() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val folder = AppFolder("Games", emptySet())
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.updateAppFolders(listOf(folder))
+
+        state.touchOpenAppFolderActions(surface, "All Apps")
+        state.touchOpenAppFolderActions(surface, "games")
+        assertNull(state.appFolderPicker)
+        state.touchOpenAppFolderActions(surface, folder.name)
+        val actions = checkNotNull(state.appFolderPicker)
+        state.updateAppFolderPicker(actions.goTo(AppFolderPage.DELETE, folder.name))
+        state.updateAppFolders(emptyList())
+        assertNull(state.appFolderPicker)
+        state.touchOpenAppFolderActions(surface, folder.name)
+        assertNull(state.appFolderPicker)
     }
 
     @Test
@@ -277,7 +426,8 @@ class LauncherStateTest {
         assertEquals(listOf(AppFolderChoice.NewFolder), picker.choices(state.appFolders))
         state.updateAppFolderPicker(picker.copy(draft = "Tools"))
         state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
-        assertEquals(picker, state.appFolderPicker)
+        val returned = checkNotNull(state.appFolderPicker)
+        assertEquals(picker.copy(pageToken = returned.pageToken), returned)
         state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
         assertNull(state.appFolderPicker)
         assertSame(app, state.selectedApp(surface))

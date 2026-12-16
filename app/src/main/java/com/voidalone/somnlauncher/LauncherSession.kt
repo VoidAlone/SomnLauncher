@@ -19,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +43,7 @@ class LauncherSession(private val application: Application) {
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val backdropPreferences = BackdropPreferencesRepository(application)
     private val folderPreferences = AppFolderPreferences(application)
+    private val folderUpdateMutex = Mutex()
     private val appsDrawerLayoutPreferences = AppsDrawerLayoutPreferences(application)
     private val appearancePreferences = AppearancePreferences(application)
     private val appearanceUpdateMutex = Mutex()
@@ -108,11 +111,15 @@ class LauncherSession(private val application: Application) {
             backdropPreferences.settings.collectLatest(state::updateBackdropSettings)
         }
         processScope.launch {
-            folderPreferences.folders.catch { error ->
+            folderPreferences.folderChanges.onEach {
+                // An emission can be queued while a local edit is committing. Under the same
+                // lock, read the latest snapshot instead of replaying that stale emission.
+                folderUpdateMutex.withLock { state.updateAppFolders(folderPreferences.currentFolders()) }
+            }.catch { error ->
                 if (error !is IOException && error !is JSONException) throw error
                 Log.e(LAUNCHER_TAG, "event=folders_read_failed", error)
                 state.updateStatus("Couldn't load app folders")
-            }.collectLatest(state::updateAppFolders)
+            }.collect()
         }
         processScope.launch {
             appsDrawerLayoutPreferences.layouts.catch { error ->
@@ -681,26 +688,76 @@ class LauncherSession(private val application: Application) {
 
     internal fun activateAppFolderChoice(surface: LauncherSurface, choice: AppFolderChoice) {
         val picker = state.appFolderPicker?.takeIf { it.surface == surface && !it.saving } ?: return
+        val folders = state.appFolders
+        if (picker.draft != null) {
+            if (choice != AppFolderChoice.Save && choice != AppFolderChoice.Cancel) return
+        } else if (choice !in picker.choices(folders)) return
         val app = picker.app
         when (choice) {
-            AppFolderChoice.AllApps -> if (app == null) state.chooseAppCollection(surface, null)
-            is AppFolderChoice.Folder -> if (picker.draft == null) {
-                if (app == null) state.chooseAppCollection(surface, choice.name)
-                else addAppToFolder(picker, app.componentKey, choice.name, create = false)
+            AppFolderChoice.AllApps -> state.chooseAppCollection(surface, null)
+            is AppFolderChoice.Folder -> when {
+                picker.page == AppFolderPage.MANAGE ->
+                    state.updateAppFolderPicker(picker.goTo(AppFolderPage.ACTIONS, choice.name))
+                app == null -> state.chooseAppCollection(surface, choice.name)
+                else -> addAppToFolder(picker, app.componentKey, choice.name, create = false)
             }
-            AppFolderChoice.NewFolder -> if (app != null && picker.draft == null) {
-                state.updateAppFolderPicker(picker.copy(draft = "", error = null))
+            AppFolderChoice.NewFolder -> {
+                state.updateAppFolderPicker(picker.goTo(picker.page, draft = "", highlighted = picker.highlighted))
             }
-            AppFolderChoice.Cancel -> if (picker.draft != null) {
-                state.updateAppFolderPicker(picker.copy(draft = null, error = null))
+            AppFolderChoice.Manage -> {
+                state.updateAppFolderPicker(picker.manageList(folders, state.applicationsState(surface).folderName))
             }
+            AppFolderChoice.Rename -> {
+                val name = picker.folderName ?: return
+                state.updateAppFolderPicker(picker.goTo(AppFolderPage.RENAME, name, draft = name))
+            }
+            AppFolderChoice.Delete ->
+                state.updateAppFolderPicker(picker.goTo(AppFolderPage.DELETE, picker.folderName))
+            AppFolderChoice.ConfirmDelete -> {
+                val name = picker.folderName ?: return
+                editManagedFolder(picker, "Deleted $name") { folderPreferences.delete(name) }
+            }
+            AppFolderChoice.Cancel -> state.backAppFolderPicker(picker)
             AppFolderChoice.Save -> {
                 val name = picker.draft?.trim() ?: return
-                if (app == null) return
-                val error = appFolderNameError(name, state.appFolders)
-                if (error != null) state.updateAppFolderPicker(picker.copy(error = error))
-                else addAppToFolder(picker, app.componentKey, name, create = true)
+                val error = appFolderNameError(name, folders, excluding = picker.folderName)
+                if (error != null) {
+                    state.updateAppFolderPicker(picker.copy(error = error))
+                } else if (picker.page == AppFolderPage.RENAME) {
+                    val oldName = picker.folderName ?: return
+                    val rename = AppFolderRename(oldName, name)
+                    val success = if (oldName == name) "Folder name unchanged" else "Renamed to $name"
+                    editManagedFolder(picker, success, rename) {
+                        folderPreferences.rename(rename)
+                    }
+                } else if (app != null) {
+                    addAppToFolder(picker, app.componentKey, name, create = true)
+                }
             }
+        }
+    }
+
+    private fun editManagedFolder(
+        picker: AppFolderPicker,
+        success: String,
+        rename: AppFolderRename? = null,
+        edit: suspend () -> AppFolderEditResult
+    ) {
+        val saving = picker.copy(saving = true, error = null)
+        state.updateAppFolderPicker(saving)
+        processScope.launch {
+            val error = saveFolderChange(rename, edit)
+            if (state.appFolderPicker === saving) {
+                val folders = state.appFolders
+                val next = if (error == null) {
+                    if (picker.directActions) null else picker.manageList(folders, rename?.name)
+                } else {
+                    picker.reconcileFolders(folders, folders)?.copy(error = error)
+                }
+                if (next == null) state.dismissAppFolderPicker(picker.surface)
+                else state.updateAppFolderPicker(next)
+            }
+            state.updateStatus(error ?: success)
         }
     }
 
@@ -717,8 +774,17 @@ class LauncherSession(private val application: Application) {
         }
     }
 
-    private suspend fun saveFolderChange(change: suspend () -> String?): String? = try {
-        change()
+    private suspend fun saveFolderChange(
+        rename: AppFolderRename? = null,
+        change: suspend () -> AppFolderEditResult
+    ): String? = try {
+        folderUpdateMutex.withLock {
+            val result = change()
+            // Apply the rename and the committed folder list together, before an observer
+            // can treat the old name as a deletion and clear either display's collection.
+            state.updateAppFolders(result.folders, rename.takeIf { result.error == null })
+            result.error
+        }
     } catch (error: IOException) {
         Log.e(LAUNCHER_TAG, "event=folders_write_failed", error)
         "Couldn't save app folders"

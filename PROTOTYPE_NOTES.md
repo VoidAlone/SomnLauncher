@@ -379,8 +379,15 @@ Package IDs shown in dated sections before the permanent identity migration are 
 ## Apps folder picker position
 
 - **Settings → Drawer → Folder picker position** saves **Auto**, **Side rail**, or **Bottom strip** separately per logical display, independently of the drawer layout and selection panel. Auto retains the preset behavior; explicit Side rail uses the same 320 dp minimum, falling back to the Folders button below it.
-- Bottom strip puts the same horizontally scrollable All Apps/folder chips in a fixed footer inside the results frame, sharing its background and outline. It replaces the Folders header, highlights and reveals the active collection, and uses the rail's touch behavior. Start and L2/R2 are unchanged; rename and delete are not included.
+- Bottom strip puts the same horizontally scrollable All Apps/folder chips in a fixed footer inside the results frame, sharing its background and outline. It replaces the Folders header, highlights and reveals the active collection, and uses the rail's touch behavior. Start and L2/R2 are unchanged.
 - The weighted results area keeps list/grid measurement on the lazy layouts themselves. Viewport measurements refresh for the changed display without resetting its collection, query, or selected app.
 - Debug build and unit tests passed for the placement and integrated footer, including resolution, Settings ordering, and state preservation. Thor feedback favored the footer over the separate strip.
 
 - Soft grid + Bottom strip draws a 14 dp fade at either edge only when a row is clipped there and the grid can scroll farther in that direction. Both masks share one offscreen layer; no layer is used when neither edge needs a fade. Bottom strip chips center when they fit and keep horizontal scrolling and selected-chip reveal when they overflow. The follow-up built and installed successfully, and the edge treatment was accepted in a Thor trial.
+
+## Manual folder management
+
+- Open the quick picker with **Start**, **F8**, or **Folders** (in the header when no rail or strip is shown), then choose **Manage folders…**. Rename uses the native editor; Delete shows a separate confirmation with Cancel selected by default.
+- With a collection rail or bottom strip visible, touch and hold or right-click a named folder for its Rename/Delete menu without switching collections or clearing Search. Tap or left-click still switches collections; All Apps has no edit menu. Back from that menu or a successful edit returns to Apps without opening the picker.
+- Edits use the existing DataStore folder list without a migration. Rename keeps ordering and membership and updates both displays’ active or search-return folder. Delete only removes the folder; affected displays fall back to All Apps, and a running global search keeps its query.
+- Debug build and unit tests passed, including rename validation, state preservation, deletion and stale confirmation, keyboard access, and direct menu navigation. Thor feedback confirmed the edit flow and direct folder context gesture.
