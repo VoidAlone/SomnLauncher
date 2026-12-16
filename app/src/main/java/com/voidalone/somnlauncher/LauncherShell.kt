@@ -41,6 +41,7 @@ internal fun LauncherShell(
     surface: LauncherSurface,
     allowSystemWallpaper: Boolean,
     onSpaceChange: (SpaceId) -> Unit,
+    overlay: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
     val space = state.space(surface)
@@ -68,6 +69,7 @@ internal fun LauncherShell(
                 onSpaceChange = onSpaceChange
             )
         }
+        overlay()
     }
 }
 

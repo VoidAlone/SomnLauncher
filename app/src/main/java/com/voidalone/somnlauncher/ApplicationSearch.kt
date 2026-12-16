@@ -38,14 +38,15 @@ internal fun ApplicationSearch(
     onQueryChange: (String) -> Unit,
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
-    onTextInputActiveChanged: (Boolean) -> Unit
+    onTextInputActiveChanged: (Boolean) -> Unit,
+    inputSuspended: Boolean
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var nativeFocused by remember { mutableStateOf(false) }
     val searchTargeted =
-        applications.interactionTarget == ApplicationsInteractionTarget.SEARCH
+        !inputSuspended && applications.interactionTarget == ApplicationsInteractionTarget.SEARCH
 
     LaunchedEffect(applications.pendingImeRequestRevision) {
         val revision = applications.pendingImeRequestRevision ?: return@LaunchedEffect

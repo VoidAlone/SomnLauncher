@@ -12,6 +12,9 @@ enum class ApplicationsInteractionTarget { SEARCH, LIST }
 /** Identity of a single controller move into or within the list. */
 sealed interface ApplicationsNavigationRequest {
     class CenterSelection internal constructor() : ApplicationsNavigationRequest
+    class ResetToTop internal constructor(
+        val projection: ApplicationsProjectionIdentity
+    ) : ApplicationsNavigationRequest
     class LandViewport internal constructor(
         val landing: ApplicationsViewportLanding,
         val generation: ApplicationsViewportGeneration
@@ -28,8 +31,24 @@ data class ApplicationsState(
     val interactionTarget: ApplicationsInteractionTarget = ApplicationsInteractionTarget.LIST,
     val imeRequestRevision: Long = 0,
     val pendingImeRequestRevision: Long? = null,
-    val navigationRequest: ApplicationsNavigationRequest? = null
+    val navigationRequest: ApplicationsNavigationRequest? = null,
+    val searchEditingRequested: Boolean = false,
+    val folderName: String? = null,
+    val folderSearch: ApplicationsFolderSearch? = null
 ) {
+    fun beginFolderSearch(): ApplicationsState =
+        if (folderName == null || folderSearch != null) this
+        else copy(folderSearch = ApplicationsFolderSearch(selectedComponentKey))
+
+    fun leaveFolderSearch(): ApplicationsState {
+        val search = folderSearch ?: return this
+        return targetResults().copy(
+            query = "",
+            selectedComponentKey = search.returnSelection,
+            folderSearch = null
+        )
+    }
+
     fun reconcile(catalog: List<ApplicationProjectionItem>): ApplicationsState {
         val projection = projectApplications(catalog, query)
         val selected = selectedComponentKey?.takeIf { key ->
@@ -38,7 +57,11 @@ data class ApplicationsState(
         return copy(
             selectedComponentKey = selected,
             navigationRequest = navigationRequest.takeIf {
-                selected == selectedComponentKey
+                selected == selectedComponentKey &&
+                    (it !is ApplicationsNavigationRequest.ResetToTop ||
+                        it.projection == ApplicationsProjectionIdentity.of(
+                            projection.map(ApplicationProjectionItem::componentKey)
+                        ))
             }
         )
     }
@@ -51,12 +74,7 @@ data class ApplicationsState(
 
     fun select(componentKey: String, catalog: List<ApplicationProjectionItem>): ApplicationsState =
         if (projectApplications(catalog, query).any { it.componentKey == componentKey }) {
-            copy(
-                selectedComponentKey = componentKey,
-                interactionTarget = ApplicationsInteractionTarget.LIST,
-                pendingImeRequestRevision = null,
-                navigationRequest = null
-            )
+            targetResults().copy(selectedComponentKey = componentKey)
         } else {
             this
         }
@@ -65,7 +83,16 @@ data class ApplicationsState(
         copy(
             interactionTarget = ApplicationsInteractionTarget.SEARCH,
             pendingImeRequestRevision = null,
-            navigationRequest = null
+            navigationRequest = null,
+            searchEditingRequested = false
+        )
+
+    fun targetResults(): ApplicationsState =
+        copy(
+            interactionTarget = ApplicationsInteractionTarget.LIST,
+            pendingImeRequestRevision = null,
+            navigationRequest = null,
+            searchEditingRequested = false
         )
 
     fun requestIme(): ApplicationsState {
@@ -73,7 +100,24 @@ data class ApplicationsState(
         return copy(
             interactionTarget = ApplicationsInteractionTarget.SEARCH,
             imeRequestRevision = revision,
-            pendingImeRequestRevision = revision
+            pendingImeRequestRevision = revision,
+            navigationRequest = null,
+            searchEditingRequested = true
+        )
+    }
+
+    fun resetListToTop(catalog: List<ApplicationProjectionItem>): ApplicationsState {
+        val projection = projectApplications(catalog, query)
+        val first = projection.firstOrNull()?.componentKey
+        return targetResults().copy(
+            selectedComponentKey = first,
+            navigationRequest = first?.let {
+                ApplicationsNavigationRequest.ResetToTop(
+                    ApplicationsProjectionIdentity.of(
+                        projection.map(ApplicationProjectionItem::componentKey)
+                    )
+                )
+            }
         )
     }
 
@@ -81,13 +125,10 @@ data class ApplicationsState(
         if (pendingImeRequestRevision == revision) copy(pendingImeRequestRevision = null) else this
 
     fun normalizeLanding(catalog: List<ApplicationProjectionItem>): ApplicationsState =
-        copy(
-            query = "",
-            interactionTarget = ApplicationsInteractionTarget.LIST,
-            pendingImeRequestRevision = null,
-            navigationRequest = null
-        ).reconcile(catalog)
+        targetResults().copy(query = "").reconcile(catalog)
 }
+
+data class ApplicationsFolderSearch(val returnSelection: String?)
 
 fun <T : ApplicationProjectionItem> projectApplications(
     catalog: List<T>,

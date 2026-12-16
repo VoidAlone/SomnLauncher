@@ -24,7 +24,8 @@ data class RawKeyInput(
     val repeatCount: Int,
     val eventTime: Long,
     val source: Int = 0,
-    val deviceId: Int = UNKNOWN_INPUT_DEVICE_ID
+    val deviceId: Int = UNKNOWN_INPUT_DEVICE_ID,
+    val ctrlPressed: Boolean = false
 )
 
 data class NormalizedKeyInput(
@@ -33,14 +34,18 @@ data class NormalizedKeyInput(
     val repeatCount: Int,
     val eventTime: Long,
     val origin: InputOrigin,
-    val deviceId: Int
+    val deviceId: Int,
+    val ctrlPressed: Boolean = false
 )
 
 const val UNKNOWN_INPUT_DEVICE_ID = Int.MIN_VALUE
 
 object AndroidKeyNormalizer {
     fun normalize(event: KeyEvent): NormalizedKeyInput? = normalize(
-        RawKeyInput(event.keyCode, event.action, event.repeatCount, event.eventTime, event.source, event.deviceId)
+        RawKeyInput(
+            event.keyCode, event.action, event.repeatCount, event.eventTime, event.source,
+            event.deviceId, ctrlPressed = event.hasModifiers(KeyEvent.META_CTRL_ON)
+        )
     )
 
     fun normalize(event: RawKeyInput): NormalizedKeyInput? {
@@ -89,7 +94,8 @@ object AndroidKeyNormalizer {
                 event.source and InputDevice.SOURCE_KEYBOARD == InputDevice.SOURCE_KEYBOARD -> InputOrigin.KEYBOARD
                 else -> InputOrigin.OTHER
             },
-            deviceId = event.deviceId
+            deviceId = event.deviceId,
+            ctrlPressed = event.ctrlPressed
         )
     }
 }
@@ -123,7 +129,7 @@ class LauncherCommandBindings(
             InputControl.ESCAPE to LauncherCommand.BACK,
             InputControl.BUTTON_Y to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
             InputControl.KEY_F to LauncherCommand.TOGGLE_LOGICAL_FOCUS,
-            // X/P and Start/T remain normalized but intentionally unbound for future shell use.
+            // X, Ctrl+F and Start are scoped bindings in SemanticInputMapper.
             InputControl.BUTTON_SELECT to LauncherCommand.CONTEXT_COMMANDS
         )
     }
@@ -174,21 +180,55 @@ class SemanticInputMapper(
     private var lastEventTime = Long.MIN_VALUE
     private var lastDeviceId = UNKNOWN_INPUT_DEVICE_ID
     private val pressedControls = mutableSetOf<Pair<Int, InputControl>>()
+    private val pressedAppsShortcuts = mutableSetOf<Pair<Int, InputControl>>()
 
-    fun process(event: KeyEvent, textInputActive: Boolean = false): SemanticInputResult =
-        process(AndroidKeyNormalizer.normalize(event), textInputActive)
+    fun process(
+        event: KeyEvent,
+        textInputActive: Boolean = false,
+        applicationsSearchShortcutEnabled: Boolean = false
+    ): SemanticInputResult =
+        process(AndroidKeyNormalizer.normalize(event), textInputActive, applicationsSearchShortcutEnabled)
 
     fun process(
         input: NormalizedKeyInput?,
-        textInputActive: Boolean = false
+        textInputActive: Boolean = false,
+        applicationsSearchShortcutEnabled: Boolean = false
     ): SemanticInputResult {
         input ?: return SemanticInputResult(null, consume = false, control = null)
+        val pressedControl = input.deviceId to input.control
+        if (input.phase == InputPhase.UP) {
+            if (pressedAppsShortcuts.remove(pressedControl)) {
+                return SemanticInputResult(null, consume = true, control = input.control)
+            }
+        } else if (input.repeatCount > 0 && pressedControl in pressedAppsShortcuts) {
+            return SemanticInputResult(null, consume = true, control = input.control)
+        } else {
+            // The IME/window may have taken the previous key-up after focus changed.
+            pressedAppsShortcuts.remove(pressedControl)
+        }
+        val searchShortcut = input.control == InputControl.BUTTON_X ||
+            (input.control == InputControl.KEY_F && input.origin == InputOrigin.KEYBOARD && input.ctrlPressed)
+        if (searchShortcut || input.control == InputControl.BUTTON_START) {
+            if (!applicationsSearchShortcutEnabled) {
+                return SemanticInputResult(null, consume = false, control = input.control)
+            }
+            val firstDown = input.phase == InputPhase.DOWN && input.repeatCount == 0
+            if (firstDown) pressedAppsShortcuts += pressedControl
+            return SemanticInputResult(
+                when {
+                    !firstDown -> null
+                    searchShortcut -> LauncherCommand.TOGGLE_APPLICATIONS_SEARCH
+                    else -> LauncherCommand.BROWSE_APP_FOLDERS
+                },
+                consume = true,
+                control = input.control
+            )
+        }
         if (textInputActive && input.origin == InputOrigin.KEYBOARD && input.control.isPrintableKeyboardControl()) {
             return SemanticInputResult(null, consume = false, control = input.control)
         }
         val command = bindings.command(input.control)
             ?: return SemanticInputResult(null, consume = false, control = input.control)
-        val pressedControl = input.deviceId to input.control
         val directional = command == LauncherCommand.UP ||
             command == LauncherCommand.DOWN ||
             command == LauncherCommand.LEFT ||

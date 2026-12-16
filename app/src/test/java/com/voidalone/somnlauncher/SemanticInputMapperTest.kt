@@ -15,8 +15,9 @@ class SemanticInputMapperTest {
         repeat: Int = 0,
         time: Long = 100,
         origin: InputOrigin = InputOrigin.GAMEPAD,
-        deviceId: Int = 7
-    ) = NormalizedKeyInput(control, phase, repeat, time, origin, deviceId)
+        deviceId: Int = 7,
+        ctrlPressed: Boolean = false
+    ) = NormalizedKeyInput(control, phase, repeat, time, origin, deviceId, ctrlPressed)
 
     @Test
     fun boundButtonDownDispatchesAndUpIsConsumedWithoutDispatch() {
@@ -286,7 +287,7 @@ class SemanticInputMapperTest {
     }
 
     @Test
-    fun xPStartAndTAreNormalizedButUnboundAndPassThrough() {
+    fun xAndStartOutsideAppsAndUnboundPTPassThrough() {
         val mapper = SemanticInputMapper()
         listOf(
             InputControl.BUTTON_X,
@@ -297,6 +298,43 @@ class SemanticInputMapperTest {
             assertNull(LauncherCommandBindings().command(control))
             assertFalse(mapper.process(input(control)).consume)
             assertFalse(mapper.process(input(control, phase = InputPhase.UP)).consume)
+        }
+    }
+
+    @Test
+    fun startOpensAppsFolderPickerOnceEvenWithEditorActive() {
+        val mapper = SemanticInputMapper()
+        val start = input(InputControl.BUTTON_START)
+        assertEquals(
+            LauncherCommand.BROWSE_APP_FOLDERS,
+            mapper.process(start, textInputActive = true, applicationsSearchShortcutEnabled = true).command
+        )
+        assertNull(mapper.process(start.copy(repeatCount = 1), applicationsSearchShortcutEnabled = true).command)
+        assertTrue(mapper.process(start.copy(phase = InputPhase.UP)).consume)
+    }
+
+    @Test
+    fun appsSearchShortcutsOverrideEditorPassThroughWithoutStealingPlainF() {
+        val mapper = SemanticInputMapper()
+        val plainF = input(InputControl.KEY_F, origin = InputOrigin.KEYBOARD)
+        val ctrlF = plainF.copy(ctrlPressed = true)
+        assertFalse(mapper.process(ctrlF).consume)
+        assertFalse(mapper.process(plainF, textInputActive = true, applicationsSearchShortcutEnabled = true).consume)
+        assertEquals(
+            LauncherCommand.TOGGLE_LOGICAL_FOCUS,
+            mapper.process(plainF, applicationsSearchShortcutEnabled = true).command
+        )
+        for (shortcut in listOf(input(InputControl.BUTTON_X), ctrlF)) {
+            val press = mapper.process(shortcut, textInputActive = true, applicationsSearchShortcutEnabled = true)
+            assertEquals(LauncherCommand.TOGGLE_APPLICATIONS_SEARCH, press.command)
+            assertTrue(press.consume)
+            val repeat = mapper.process(shortcut.copy(repeatCount = 1), applicationsSearchShortcutEnabled = true)
+            assertNull(repeat.command)
+            assertTrue(repeat.consume)
+            // Scope and Ctrl state may have changed before the key is released.
+            val release = mapper.process(shortcut.copy(phase = InputPhase.UP, ctrlPressed = false))
+            assertNull(release.command)
+            assertTrue(release.consume)
         }
     }
 

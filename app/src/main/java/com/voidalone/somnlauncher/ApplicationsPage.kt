@@ -65,7 +65,8 @@ internal fun ApplicationsPage(
     onQueryChange: (String) -> Unit,
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
-    onTextInputActiveChanged: (Boolean) -> Unit
+    onTextInputActiveChanged: (Boolean) -> Unit,
+    menuOpen: Boolean
 ) {
     val applications = state.applicationsState(surface)
     val projectedApps = state.projectedApps(surface)
@@ -102,9 +103,11 @@ internal fun ApplicationsPage(
                 onQueryChange = onQueryChange,
                 onSearchTouch = onSearchTouch,
                 onConsumeImeRequest = onConsumeImeRequest,
-                onTextInputActiveChanged = onTextInputActiveChanged
+                onTextInputActiveChanged = onTextInputActiveChanged,
+                menuOpen = menuOpen
             )
         }
+        val onOptions = { state.toggleAppContextMenu(surface) }
         if (showSidePane) {
             Row(
                 Modifier.fillMaxSize(),
@@ -116,6 +119,7 @@ internal fun ApplicationsPage(
                     surface,
                     Modifier.weight(1f).fillMaxHeight(),
                     onActivate,
+                    onOptions,
                     onToggleFocus
                 )
             }
@@ -125,7 +129,7 @@ internal fun ApplicationsPage(
                 verticalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)
             ) {
                 list(Modifier.weight(1f).fillMaxWidth())
-                CompactSelectionBar(state, surface, onActivate)
+                CompactSelectionBar(state, surface, onActivate, onOptions)
             }
         }
     }
@@ -153,7 +157,8 @@ private fun ApplicationList(
     onQueryChange: (String) -> Unit,
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
-    onTextInputActiveChanged: (Boolean) -> Unit
+    onTextInputActiveChanged: (Boolean) -> Unit,
+    menuOpen: Boolean
 ) {
     val projectionIdentity = ApplicationsProjectionIdentity.of(
         projectedApps.map(LauncherApp::componentKey)
@@ -163,7 +168,8 @@ private fun ApplicationList(
     val selectionIdentity = selectedComponentKey to projectionIdentity
     val measurementIdentity = ApplicationsViewportMeasurementIdentity(
         query = applications.query,
-        catalog = state.apps
+        catalog = state.apps,
+        collection = applications.folderName.takeIf { applications.folderSearch == null }
     )
     val measurementGeneration = remember(
         projectionIdentity,
@@ -258,20 +264,44 @@ private fun ApplicationList(
         surface,
         listState
     ) {
+        val pendingNavigation = navigationRequest.takeIf { it !== acknowledgedNavigation }
         if (acknowledgedTouchEpoch != viewportTouchEpoch || viewportTouchActive) {
             acknowledgedTouchEpoch = viewportTouchEpoch
-            acknowledgedNavigation = navigationRequest
             touchSuppressedSelection = selectionIdentity
-            return@LaunchedEffect
+            // Touch wins while active. Back can still land if touch-up and Back share a frame.
+            if (viewportTouchActive || pendingNavigation !is ApplicationsNavigationRequest.ResetToTop) {
+                acknowledgedNavigation = navigationRequest
+                return@LaunchedEffect
+            }
         }
         if (!viewportEnabled) {
             acknowledgedNavigation = navigationRequest
             return@LaunchedEffect
         }
-        val pendingNavigation = navigationRequest.takeIf { it !== acknowledgedNavigation }
         val centerSelection = pendingNavigation is ApplicationsNavigationRequest.CenterSelection
         val viewportLanding = (pendingNavigation as? ApplicationsNavigationRequest.LandViewport)
             ?.takeIf { it.generation == measurementGeneration }?.landing
+        fun selectionStillCurrent() = selectionStillMatches(
+            state,
+            surface,
+            selectedComponentKey,
+            projectionIdentity,
+            navigationRequest
+        )
+        if (pendingNavigation is ApplicationsNavigationRequest.ResetToTop) {
+            if (pendingNavigation.projection != projectionIdentity || !selectionStillCurrent()) {
+                return@LaunchedEffect
+            }
+            // At rest at the top there is nothing to invalidate or scroll.
+            val needsScroll = listState.firstVisibleItemIndex != 0 ||
+                listState.firstVisibleItemScrollOffset != 0 || listState.isScrollInProgress
+            if (needsScroll && viewportRegistry.invalidate(surface, viewportOwner, measurementGeneration)) {
+                listState.scrollToItem(0, 0)
+            }
+            touchSuppressedSelection = null
+            acknowledgedNavigation = navigationRequest
+            return@LaunchedEffect
+        }
         // A layout-only update after touch must not reveal the old selection again.
         if (!centerSelection && viewportLanding == null &&
             touchSuppressedSelection == selectionIdentity
@@ -284,13 +314,6 @@ private fun ApplicationList(
                 touchActive = viewportTouchActive
             ).currentObservation(projectionIdentity, measurementGeneration)
         }.first { it != null } ?: return@LaunchedEffect
-        fun selectionStillCurrent() = selectionStillMatches(
-            state,
-            surface,
-            selectedComponentKey,
-            projectionIdentity,
-            navigationRequest
-        )
         if (!selectionStillCurrent()) return@LaunchedEffect
         if (viewportLanding != null) {
             listState.scrollToItem(viewportLanding.firstVisibleIndex, viewportLanding.scrollOffset)
@@ -334,20 +357,27 @@ private fun ApplicationList(
         }
     }
     Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
+        val collectionLabel = when {
+            applications.folderSearch != null -> "All Apps (search)"
+            else -> applications.folderName ?: "All Apps"
+        }
         ApplicationSearch(
             applications = applications,
             resultCount = projectedApps.size,
-            totalCount = state.apps.size,
+            totalCount = if (applications.query.isEmpty()) projectedApps.size else state.apps.size,
             compact = compact,
             onQueryChange = onQueryChange,
             onSearchTouch = onSearchTouch,
             onConsumeImeRequest = onConsumeImeRequest,
-            onTextInputActiveChanged = onTextInputActiveChanged
+            onTextInputActiveChanged = onTextInputActiveChanged,
+            inputSuspended = menuOpen
         )
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
                 .background(SomnColors.RaisedPanel)
+                .clickable { state.browseAppFolders(surface) }
                 .padding(
                     horizontal = SomnSpacing.Panel,
                     vertical = if (compact) {
@@ -355,22 +385,21 @@ private fun ApplicationList(
                     } else {
                         SomnDensityTokens.ListHeaderVertical
                     }
-                )
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "IDX  APPLICATION",
-                color = SomnColors.MutedText,
+                "Folders: $collectionLabel",
+                modifier = Modifier.weight(1f),
+                color = SomnColors.Accent,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
-                fontSize = SomnTypographyRoles.Metadata.fontSize
+                fontSize = SomnTypographyRoles.Metadata.fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(SomnSpacing.Compact))
             Text(
-                if (applications.query.isEmpty()) {
-                    state.apps.size.toString().padStart(3, '0')
-                } else {
-                    "${projectedApps.size.toString().padStart(3, '0')} / " +
-                        state.apps.size.toString().padStart(3, '0')
-                },
+                "START",
                 color = SomnColors.MutedText,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                 fontSize = SomnTypographyRoles.Metadata.fontSize
@@ -385,6 +414,9 @@ private fun ApplicationList(
                     SomnColors.Error,
                     onRetryDiscovery
                 )
+            projectedApps.isEmpty() && applications.folderName != null &&
+                applications.folderSearch == null ->
+                MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", SomnColors.MutedText)
             state.apps.isEmpty() ->
                 MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", SomnColors.MutedText)
             projectedApps.isEmpty() ->
@@ -468,7 +500,8 @@ private data class ApplicationsListPlacement(
 
 private data class ApplicationsViewportMeasurementIdentity(
     val query: String,
-    val catalog: List<LauncherApp>
+    val catalog: List<LauncherApp>,
+    val collection: String?
 )
 
 private data class RawApplicationsVisibleRow(
@@ -666,6 +699,7 @@ private fun SelectionPane(
     surface: LauncherSurface,
     modifier: Modifier,
     onActivate: () -> Unit,
+    onOptions: () -> Unit,
     onToggleFocus: () -> Unit
 ) {
     val app = state.selectedApp(surface)
@@ -699,6 +733,7 @@ private fun SelectionPane(
         )
         Spacer(Modifier.weight(1f))
         ActionLine("OPEN", "A / ENTER", app != null, onActivate)
+        ActionLine("OPTIONS", "SQUARE / SELECT", app != null, onOptions)
         ActionLine("LOGICAL FOCUS", "Y / F", true, onToggleFocus)
     }
 }
@@ -707,7 +742,8 @@ private fun SelectionPane(
 private fun CompactSelectionBar(
     state: LauncherState,
     surface: LauncherSurface,
-    onActivate: () -> Unit
+    onActivate: () -> Unit,
+    onOptions: () -> Unit
 ) {
     val app = state.selectedApp(surface)
     Row(
@@ -735,18 +771,25 @@ private fun CompactSelectionBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Box(
-            Modifier
-                .border(SomnBorderTokens.StandardWidth, SomnColors.Accent)
-                .clickable(enabled = app != null, onClick = onActivate)
-                .padding(horizontal = SomnSpacing.Spacious, vertical = SomnSpacing.Comfortable)
-        ) {
-            Text(
-                "OPEN",
-                color = if (app != null) SomnColors.Accent else SomnColors.MutedText,
-                fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
-                fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
-            )
-        }
+        CompactSelectionAction("OPTIONS", app != null, onOptions)
+        Spacer(Modifier.width(SomnSpacing.Small))
+        CompactSelectionAction("OPEN", app != null, onActivate)
+    }
+}
+
+@Composable
+private fun CompactSelectionAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .border(SomnBorderTokens.StandardWidth, SomnColors.Accent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = SomnSpacing.Spacious, vertical = SomnSpacing.Comfortable)
+    ) {
+        Text(
+            label,
+            color = if (enabled) SomnColors.Accent else SomnColors.MutedText,
+            fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
+            fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
+        )
     }
 }

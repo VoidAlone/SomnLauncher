@@ -110,6 +110,10 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                         state.consumeApplicationsImeRequest(LauncherSurface.PRIMARY, it)
                     },
                     onTextInputActiveChanged = { primaryTextInputActive = it },
+                    onAppContextAction = {
+                        session.activateAppContextAction(LauncherSurface.PRIMARY, it)
+                    },
+                    onAppFolderChoice = { session.activateAppFolderChoice(LauncherSurface.PRIMARY, it) },
                     allowSystemWallpaper = wallpaperSupported
                 )
             }
@@ -169,7 +173,9 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event, textInputActive = primaryTextInputActive)
+        val input = inputMapper.process(
+            event, primaryTextInputActive, state.applicationsSearchShortcutEnabled
+        )
         if (session.dispatchInput(this, input, LauncherSurface.PRIMARY, currentHostRole())) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)
@@ -273,6 +279,10 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                 consumeImeRequest = {
                     state.consumeApplicationsImeRequest(LauncherSurface.SECONDARY, it)
                 },
+                activateAppContextAction = {
+                    session.activateAppContextAction(LauncherSurface.SECONDARY, it)
+                },
+                activateAppFolderChoice = { session.activateAppFolderChoice(LauncherSurface.SECONDARY, it) },
                 dismissed = { dismissed ->
                     session.secondaryDisplayCoordinator.unregisterPresentationHost(dismissed)
                     if (shouldClearPresentation(secondaryPresentation, dismissed)) {
@@ -341,6 +351,8 @@ private class LauncherPresentation(
     private val queryChange: (String) -> Unit,
     private val searchTouch: () -> Unit,
     private val consumeImeRequest: (Long) -> Unit,
+    private val activateAppContextAction: (AppContextAction) -> Unit,
+    private val activateAppFolderChoice: (AppFolderChoice) -> Unit,
     private val dismissed: (LauncherPresentation) -> Unit
 ) : Presentation(host, targetDisplay) {
     private val inputMapper = SemanticInputMapper()
@@ -387,7 +399,9 @@ private class LauncherPresentation(
                         onApplicationsQueryChange = queryChange,
                         onSearchTouch = searchTouch,
                         onConsumeImeRequest = consumeImeRequest,
-                        onTextInputActiveChanged = { textInputActive = it }
+                        onTextInputActiveChanged = { textInputActive = it },
+                        onAppContextAction = activateAppContextAction,
+                        onAppFolderChoice = activateAppFolderChoice
                     )
                 }
             }
@@ -403,7 +417,9 @@ private class LauncherPresentation(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event, textInputActive = textInputActive)
+        val input = inputMapper.process(
+            event, textInputActive, state.applicationsSearchShortcutEnabled
+        )
         if (inputSink(input)) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)

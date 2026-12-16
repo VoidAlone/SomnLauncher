@@ -3,7 +3,8 @@
 ## Controller Intuition Mapping
 
 Historical brainstorming retained for context. Current shell decision: Y changes logical
-primary/secondary focus; X/P and Start/T are reserved and intentionally unbound.
+primary/secondary focus; X toggles global search and Start opens the folder picker in Apps.
+P and T remain unbound.
 
 ### Bumpers
 
@@ -23,11 +24,11 @@ Maybe chorded with another button to toggle recent activity or cycle through act
 
 ### Start
 
-Reserved; currently unbound.
+Opens the provisional folder browser in Apps, even when the current collection is empty.
 
 ### Face Buttons
 
-Historical idea: X swaps displays. X is currently reserved and unbound.
+Historical idea: X swaps displays. X now toggles global search in Apps.
 
 Y swaps logical primary/secondary focus when the secondary surface is eligible.
 

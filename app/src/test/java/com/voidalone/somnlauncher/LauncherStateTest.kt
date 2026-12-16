@@ -5,10 +5,191 @@ import android.os.UserHandle
 import sun.misc.Unsafe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LauncherStateTest {
+    @Test
+    fun folderChoicesAreLocalAndCatalogChangesKeepEmptyFoldersBrowsable() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.showApps(listOf(alpha, beta))
+        val folder = AppFolder("Tools", setOf(beta.componentKey, "missing"))
+        state.updateAppFolders(listOf(folder))
+        state.chooseAppCollection(top, folder.name)
+
+        assertEquals(listOf(beta), state.projectedApps(top))
+        assertEquals(listOf(alpha, beta), state.projectedApps(bottom))
+        assertSame(beta, state.selectedApp(top))
+        assertEquals(ApplicationsConfirmResult.LAUNCH_SELECTED, state.confirmApplications(top))
+        state.toggleAppContextMenu(top)
+        assertTrue(state.appContextActionEnabled(AppContextAction.REMOVE_FROM_FOLDER))
+        state.dismissAppContextMenu(top)
+
+        state.showApps(listOf(alpha))
+        assertNull(state.selectedApp(top))
+        state.browseAppFolders()
+        assertEquals(
+            listOf(AppFolderChoice.AllApps, AppFolderChoice.Folder("Tools")),
+            state.appFolderPicker?.choices(state.appFolders)
+        )
+        state.chooseAppCollection(top, null)
+        assertEquals(listOf(alpha), state.projectedApps(top))
+
+        state.showApps(listOf(alpha, beta))
+        state.chooseAppCollection(bottom, folder.name)
+        assertSame(beta, state.selectedApp(bottom))
+        state.updateAppFolders(listOf(folder.copy(memberKeys = emptySet())))
+        assertNull(state.selectedApp(bottom))
+        assertEquals(listOf(alpha, beta), state.projectedApps(top))
+    }
+
+    @Test
+    fun folderSearchIsGlobalAndRestoresPreviousFolderSelectionOnXOrBack() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        val gamma = testApp("Gamma")
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.showApps(listOf(alpha, beta, gamma))
+        state.updateAppFolders(listOf(AppFolder("Tools", setOf(beta.componentKey, gamma.componentKey))))
+        state.chooseAppCollection(surface, "Tools")
+        state.select(surface, 1)
+
+        assertTrue(state.toggleApplicationsSearch())
+        state.updateApplicationsQuery(surface, "alpha")
+        assertEquals(listOf(alpha), state.projectedApps(surface))
+        assertFalse(state.toggleApplicationsSearch())
+        assertSame(gamma, state.selectedApp(surface))
+
+        assertTrue(state.toggleApplicationsSearch())
+        state.updateApplicationsQuery(surface, "alpha")
+        state.navigate(LauncherCommand.DOWN, surface)
+        assertSame(alpha, state.selectedApp(surface))
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertEquals(listOf(beta, gamma), state.projectedApps(surface))
+        assertSame(gamma, state.selectedApp(surface))
+        assertEquals("", state.applicationsState(surface).query)
+    }
+
+    @Test
+    fun addPickerCapturesSourceAppAndBackFromNamingReturnsToPicker() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val app = testApp("Alpha")
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.showApps(listOf(app))
+        state.toggleAppContextMenu()
+        val request = checkNotNull(state.takeAppContextAction(surface, AppContextAction.ADD_TO_FOLDER))
+        state.openAddToFolder(request)
+
+        val picker = checkNotNull(state.appFolderPicker)
+        assertSame(app, picker.app)
+        assertEquals(listOf(AppFolderChoice.NewFolder), picker.choices(state.appFolders))
+        state.updateAppFolderPicker(picker.copy(draft = "Tools"))
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertEquals(picker, state.appFolderPicker)
+        state.handleBack(BackOrigin.SEMANTIC_INPUT, surface, LauncherHostRole.PRIMARY_HOME)
+        assertNull(state.appFolderPicker)
+        assertSame(app, state.selectedApp(surface))
+        assertNull(appFolderNameError("Tools", emptyList()))
+        assertTrue(appFolderNameError("tools", listOf(AppFolder("Tools", emptySet()))) != null)
+        assertTrue(appFolderNameError("all apps", emptyList()) != null)
+    }
+
+    @Test
+    fun contextLaunchUsesLogicalSourceAppWithoutChangingEitherSelection() {
+        val state = activeSecondaryState()
+        val top = testApp("Top")
+        val bottom = testApp("Bottom")
+        state.showApps(listOf(top, bottom))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.select(LauncherSurface.SECONDARY, 1)
+
+        state.toggleAppContextMenu()
+        state.moveAppContextSelection(1)
+        assertEquals(AppContextAction.OPEN_BOTTOM, state.appContextMenu?.highlighted)
+        val openBottom = checkNotNull(
+            state.takeAppContextAction(LauncherSurface.PRIMARY, AppContextAction.OPEN_BOTTOM)
+        )
+        assertSame(top, openBottom.app)
+        assertEquals(LauncherSurface.SECONDARY, openBottom.target)
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+        assertSame(bottom, state.selectedApp(LauncherSurface.SECONDARY))
+
+        state.toggleLogicalFocus()
+        state.toggleAppContextMenu()
+        assertNull(state.takeAppContextAction(LauncherSurface.PRIMARY, AppContextAction.OPEN_TOP))
+        val openTop = checkNotNull(
+            state.takeAppContextAction(LauncherSurface.SECONDARY, AppContextAction.OPEN_TOP)
+        )
+        assertSame(bottom, openTop.app)
+        assertEquals(LauncherSurface.PRIMARY, openTop.target)
+        assertEquals(LauncherSurface.SECONDARY, state.logicalFocus)
+        assertSame(top, state.selectedApp(LauncherSurface.PRIMARY))
+        assertNull(state.appContextMenu)
+    }
+
+    @Test
+    fun contextMenuSkipsAndRejectsBottomAfterDisplayBecomesUnavailable() {
+        val state = activeSecondaryState()
+        state.showApps(listOf(testApp("App")))
+        state.setSpace(LauncherSurface.PRIMARY, SpaceId.APPLICATIONS)
+        state.toggleAppContextMenu()
+        state.moveAppContextSelection(1)
+
+        state.updateDisplays(4, SecondaryDisplayPowerState.OFF)
+
+        assertEquals(AppContextAction.APP_INFO, state.appContextMenu?.highlighted)
+        assertNull(state.takeAppContextAction(LauncherSurface.PRIMARY, AppContextAction.OPEN_BOTTOM))
+        state.moveAppContextSelection(-1)
+        assertEquals(AppContextAction.OPEN_TOP, state.appContextMenu?.highlighted)
+        state.toggleAppContextMenu()
+        assertNull(state.appContextMenu)
+    }
+
+    @Test
+    fun contextBackDismissesBeforeSearchAndPreservesBackOrigins() {
+        val state = activeSecondaryState()
+        state.showApps(listOf(testApp("App")))
+        state.activate(LauncherSurface.SECONDARY)
+        state.updateApplicationsQuery(LauncherSurface.SECONDARY, "App")
+        state.toggleApplicationsSearch()
+        state.toggleAppContextMenu()
+
+        val semantic = state.handleBack(
+            BackOrigin.SEMANTIC_INPUT, LauncherSurface.PRIMARY, LauncherHostRole.PRIMARY_HOME
+        )
+        assertEquals(LauncherSurface.SECONDARY, semantic.targetSurface)
+        assertNull(state.appContextMenu)
+        assertEquals(ApplicationsInteractionTarget.SEARCH, state.applicationsState(LauncherSurface.SECONDARY).interactionTarget)
+
+        state.toggleAppContextMenu()
+        val android = state.handleBack(
+            BackOrigin.ANDROID_SYSTEM, LauncherSurface.SECONDARY, LauncherHostRole.EXPLICIT_SECONDARY_WORKSPACE
+        )
+        assertEquals(BackOutcome.LOCAL_UNWIND, android.outcome)
+        assertNull(state.appContextMenu)
+        assertEquals(ApplicationsInteractionTarget.SEARCH, state.applicationsState(LauncherSurface.SECONDARY).interactionTarget)
+        assertEquals("App", state.applicationsState(LauncherSurface.SECONDARY).query)
+
+        state.toggleAppContextMenu()
+        val remoteAndroid = state.handleBack(
+            BackOrigin.ANDROID_SYSTEM, LauncherSurface.PRIMARY, LauncherHostRole.PRIMARY_HOME
+        )
+        assertEquals(LauncherSurface.PRIMARY, remoteAndroid.targetSurface)
+        assertEquals(BackOutcome.CONSUMED_AT_ROOT, remoteAndroid.outcome)
+        assertEquals(LauncherSurface.PRIMARY, state.logicalFocus)
+        assertEquals(ApplicationsInteractionTarget.SEARCH, state.applicationsState(LauncherSurface.SECONDARY).interactionTarget)
+    }
+
     @Test
     fun primaryTouchSelectsAndTakesLogicalFocus() {
         val state = activeSecondaryState()
@@ -743,7 +924,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun applicationsBackUnwindsSearchThenQueryBeforeFallbackCanExit() {
+    fun applicationsBackUnwindsSearchThenQueryBeforeResettingListInFallback() {
         val state = LauncherState(
             primaryConfigurationInput = SpaceConfigurationInput(
                 orderedSpaceIds = listOf("applications"),
@@ -761,6 +942,7 @@ class LauncherStateTest {
         )
         assertEquals(BackOutcome.LOCAL_UNWIND, searchBack.outcome)
         assertEquals("beta", state.applicationsState(LauncherSurface.PRIMARY).query)
+        assertEquals(null, state.applicationsState(LauncherSurface.PRIMARY).navigationRequest)
         assertEquals(
             ApplicationsInteractionTarget.LIST,
             state.applicationsState(LauncherSurface.PRIMARY).interactionTarget
@@ -773,15 +955,65 @@ class LauncherStateTest {
         )
         assertEquals(BackOutcome.LOCAL_UNWIND, queryBack.outcome)
         assertEquals("", state.applicationsState(LauncherSurface.PRIMARY).query)
+        assertEquals(1, state.selection(LauncherSurface.PRIMARY))
+        assertEquals(null, state.applicationsState(LauncherSurface.PRIMARY).navigationRequest)
 
-        assertEquals(
-            BackOutcome.EXIT_HOST,
-            state.handleBack(
-                BackOrigin.ANDROID_SYSTEM,
-                LauncherSurface.PRIMARY,
-                LauncherHostRole.PRIMARY_APP_FALLBACK
-            ).outcome
+        val reset = state.handleBack(
+            BackOrigin.ANDROID_SYSTEM,
+            LauncherSurface.PRIMARY,
+            LauncherHostRole.PRIMARY_APP_FALLBACK
         )
+        assertEquals(BackOutcome.LOCAL_UNWIND, reset.outcome)
+        assertFalse(reset.finishReceiver)
+        assertEquals(SpaceId.APPLICATIONS, state.space(LauncherSurface.PRIMARY))
+        assertEquals(0, state.selection(LauncherSurface.PRIMARY))
+        assertTrue(state.applicationsState(LauncherSurface.PRIMARY).navigationRequest
+            is ApplicationsNavigationRequest.ResetToTop)
+    }
+
+    @Test
+    fun appsBackRequestsTopEvenWhenFirstIsAlreadySelectedAndRoutesByOrigin() {
+        val state = activeSecondaryState()
+        val primary = LauncherSurface.PRIMARY
+        val secondary = LauncherSurface.SECONDARY
+        state.setSpace(primary, SpaceId.APPLICATIONS)
+        state.showApps(listOf(testApp("Alpha"), testApp("Beta")))
+        state.select(primary, 1)
+        state.activate(secondary)
+
+        fun back(origin: BackOrigin) = state.handleBack(origin, primary, LauncherHostRole.PRIMARY_HOME)
+        assertEquals(secondary, back(BackOrigin.SEMANTIC_INPUT).targetSurface)
+        val firstRequest = state.applicationsState(secondary).navigationRequest
+        assertTrue(firstRequest is ApplicationsNavigationRequest.ResetToTop)
+        assertEquals(1, state.selection(primary))
+        back(BackOrigin.SEMANTIC_INPUT)
+        val secondRequest = state.applicationsState(secondary).navigationRequest
+        assertTrue(secondRequest is ApplicationsNavigationRequest.ResetToTop && secondRequest !== firstRequest)
+
+        assertEquals(primary, back(BackOrigin.ANDROID_SYSTEM).targetSurface)
+        assertEquals(0, state.selection(primary))
+        assertTrue(state.applicationsState(secondary).navigationRequest === secondRequest)
+    }
+
+    @Test
+    fun appsSearchShortcutTargetsLogicalAppsAndReturnsWithoutClearingQuery() {
+        val state = activeSecondaryState()
+        val secondary = LauncherSurface.SECONDARY
+        assertFalse(state.applicationsSearchShortcutEnabled)
+        assertFalse(state.toggleApplicationsSearch())
+        state.activate(secondary)
+        state.navigate(LauncherCommand.UP)
+        assertEquals(null, state.applicationsState(secondary).pendingImeRequestRevision)
+
+        assertTrue(state.applicationsSearchShortcutEnabled)
+        assertTrue(state.toggleApplicationsSearch())
+        val revision = checkNotNull(state.applicationsState(secondary).pendingImeRequestRevision)
+        state.consumeApplicationsImeRequest(secondary, revision)
+        state.updateApplicationsQuery(secondary, "beta")
+        assertFalse(state.toggleApplicationsSearch())
+        assertEquals(ApplicationsInteractionTarget.LIST, state.applicationsState(secondary).interactionTarget)
+        assertEquals("beta", state.applicationsState(secondary).query)
+        assertEquals(ApplicationsState(), state.applicationsState(LauncherSurface.PRIMARY))
     }
 
     @Test

@@ -162,10 +162,30 @@ data class SurfaceState(
 
 enum class ApplicationsConfirmResult { LAUNCH_SELECTED, IME_REQUESTED, NOTHING_SELECTED }
 
+enum class AppContextAction(val title: String, val destination: LauncherSurface? = null) {
+    OPEN_TOP("Open on top", LauncherSurface.PRIMARY),
+    OPEN_BOTTOM("Open on bottom", LauncherSurface.SECONDARY),
+    APP_INFO("App info"),
+    ADD_TO_FOLDER("Add to folder…"),
+    REMOVE_FROM_FOLDER("Remove from this folder")
+}
+
+internal data class AppContextMenu(
+    val source: LauncherSurface,
+    val app: LauncherApp,
+    val highlighted: AppContextAction = AppContextAction.OPEN_TOP
+)
+
+internal data class AppContextRequest(
+    val app: LauncherApp,
+    val action: AppContextAction,
+    val target: LauncherSurface
+)
+
 enum class LauncherCommand {
     UP, DOWN, LEFT, RIGHT, CONFIRM, BACK,
     PREVIOUS_SPACE, NEXT_SPACE,
-    TOGGLE_LOGICAL_FOCUS, CONTEXT_COMMANDS
+    TOGGLE_LOGICAL_FOCUS, TOGGLE_APPLICATIONS_SEARCH, CONTEXT_COMMANDS, BROWSE_APP_FOLDERS
 }
 
 class LauncherState(
@@ -201,6 +221,12 @@ class LauncherState(
         private set
     var backdropSettings by mutableStateOf(BackdropSettings())
         private set
+    internal var appContextMenu by mutableStateOf<AppContextMenu?>(null)
+        private set
+    internal var appFolders by mutableStateOf<List<AppFolder>>(emptyList())
+        private set
+    internal var appFolderPicker by mutableStateOf<AppFolderPicker?>(null)
+        private set
 
     val secondaryDisplayId: Int? get() = secondaryTopology.candidateDisplayId
     val secondaryDisplayPowerState: SecondaryDisplayPowerState get() = secondaryTopology.candidatePowerState
@@ -223,15 +249,19 @@ class LauncherState(
         get() = apps.isEmpty() && error != null && !loading
 
     fun showApps(result: List<LauncherApp>) {
+        appContextMenu?.let { menu ->
+            if (result.none {
+                it.componentKey == menu.app.componentKey &&
+                    (it.user === menu.app.user || it.user == menu.app.user)
+            }) appContextMenu = null
+        }
+        appFolderPicker?.app?.let { app ->
+            if (result.none { it.componentKey == app.componentKey }) appFolderPicker = null
+        }
         apps = result
         loading = false
         error = null
-        primarySurface = primarySurface.copy(
-            applications = primarySurface.applications.reconcile(result)
-        )
-        secondarySurface = secondarySurface.copy(
-            applications = secondarySurface.applications.reconcile(result)
-        )
+        reconcileApplications()
         publishStatus(
             if (result.isEmpty()) {
                 "No launchable applications are visible to this user"
@@ -271,8 +301,11 @@ class LauncherState(
             secondaryTopologyRevision += 1
         }
         secondaryTopology = summary
-        if (!secondaryDisplayUsable && logicalFocus == LauncherSurface.SECONDARY) logicalFocus = LauncherSurface.PRIMARY
-        enforceSecondaryFocusInvariant()
+        if (!secondaryInteractive && logicalFocus == LauncherSurface.SECONDARY) {
+            changeLogicalFocus(LauncherSurface.PRIMARY)
+        } else if (!secondaryLaunchEligible && appContextMenu?.highlighted == AppContextAction.OPEN_BOTTOM) {
+            moveAppContextSelection(1)
+        }
     }
 
     fun updatePrimaryDisplay(displayId: Int) {
@@ -285,6 +318,29 @@ class LauncherState(
 
     fun updateBackdropSettings(settings: BackdropSettings) {
         backdropSettings = mapBackdropPreferences(settings.uri, settings.focalX, settings.focalY)
+    }
+
+    internal fun updateAppFolders(folders: List<AppFolder>) {
+        appFolders = folders
+        reconcileApplications()
+        if (appContextMenu?.highlighted == AppContextAction.REMOVE_FROM_FOLDER &&
+            !appContextActionEnabled(AppContextAction.REMOVE_FROM_FOLDER)
+        ) moveAppContextSelection(-1)
+    }
+
+    private fun reconcileApplications() {
+        LauncherSurface.entries.forEach { surface ->
+            val current = surfaceState(surface)
+            val applications = current.applications
+            val repaired = if (applications.folderName != null && appFolders.none {
+                    it.name == applications.folderName
+                }) {
+                applications.leaveFolderSearch().copy(folderName = null)
+            } else applications
+            updateSurface(surface, current.copy(
+                applications = repaired.reconcile(applicationsCatalog(repaired))
+            ))
+        }
     }
 
     fun activate(surface: LauncherSurface): Boolean {
@@ -302,7 +358,7 @@ class LauncherState(
                 return false
             }
         }
-        logicalFocus = surface
+        changeLogicalFocus(surface)
         return true
     }
 
@@ -312,7 +368,7 @@ class LauncherState(
         val current = surfaceState(surface)
         if (current.currentSpace != SpaceId.APPLICATIONS) return false
         if (projectedApps(surface).none { it.componentKey == componentKey }) return false
-        val next = current.applications.select(componentKey, apps)
+        val next = current.applications.select(componentKey, applicationsCatalog(current.applications))
         updateSurface(surface, current.copy(applications = next))
         return true
     }
@@ -328,7 +384,8 @@ class LauncherState(
         if (!activateForTouch(surface)) return false
         val current = surfaceState(surface)
         if (current.currentSpace != SpaceId.APPLICATIONS) return false
-        updateSurface(surface, current.copy(applications = current.applications.requestIme()))
+        val next = current.applications.beginFolderSearch().requestIme()
+        updateSurface(surface, current.copy(applications = next.reconcile(applicationsCatalog(next))))
         return true
     }
 
@@ -351,10 +408,10 @@ class LauncherState(
             } else if (!secondarySurfacePresent) {
                 publishStatus("Secondary workspace is not present")
             } else {
-                logicalFocus = LauncherSurface.SECONDARY
+                changeLogicalFocus(LauncherSurface.SECONDARY)
             }
         } else {
-            logicalFocus = LauncherSurface.PRIMARY
+            changeLogicalFocus(LauncherSurface.PRIMARY)
         }
     }
 
@@ -388,17 +445,124 @@ class LauncherState(
             projectedApps(surface).firstOrNull { it.componentKey == selected }
         }
 
+    internal fun toggleAppContextMenu(surface: LauncherSurface = logicalFocus) {
+        if (dismissAppContextMenu(surface)) return
+        if (space(surface) != SpaceId.APPLICATIONS) return
+        val app = selectedApp(surface) ?: return
+        if (!activate(surface)) return
+        val current = surfaceState(surface)
+        if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
+            // Hide the native editor while the overlay is open, but leave Search and its query
+            // in place so Back still unwinds them in the usual order after the menu closes.
+            updateSurface(surface, current.copy(applications = current.applications.targetSearch()))
+        }
+        appContextMenu = AppContextMenu(surface, app)
+    }
+
+    internal fun dismissAppContextMenu(surface: LauncherSurface): Boolean {
+        if (appContextMenu?.source != surface) return false
+        appContextMenu = null
+        return true
+    }
+
+    internal fun appContextActionEnabled(action: AppContextAction): Boolean =
+        when (action) {
+            AppContextAction.OPEN_BOTTOM -> secondaryLaunchEligible
+            AppContextAction.REMOVE_FROM_FOLDER -> appContextMenu?.let {
+                viewedFolder(it.source)?.memberKeys?.contains(it.app.componentKey)
+            } == true
+            else -> true
+        }
+
+    internal fun appContextActions(): List<AppContextAction> = AppContextAction.entries.filter {
+        it != AppContextAction.REMOVE_FROM_FOLDER || appContextActionEnabled(it)
+    }
+
+    internal fun moveAppContextSelection(delta: Int) {
+        val menu = appContextMenu ?: return
+        val actions = AppContextAction.entries
+        var next = menu.highlighted.ordinal + delta
+        while (next in actions.indices) {
+            val action = actions[next]
+            if (appContextActionEnabled(action)) {
+                appContextMenu = menu.copy(highlighted = action)
+                return
+            }
+            next += delta
+        }
+    }
+
+    internal fun takeAppContextAction(source: LauncherSurface, action: AppContextAction): AppContextRequest? {
+        val menu = appContextMenu?.takeIf { it.source == source } ?: return null
+        if (!appContextActionEnabled(action)) return null
+        appContextMenu = null
+        return AppContextRequest(menu.app, action, action.destination ?: menu.source)
+    }
+
+    internal fun browseAppFolders(surface: LauncherSurface = logicalFocus) {
+        if (space(surface) != SpaceId.APPLICATIONS || !activate(surface)) return
+        if (dismissAppFolderPicker(surface)) return
+        val current = surfaceState(surface)
+        if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
+            updateSurface(surface, current.copy(applications = current.applications.targetSearch()))
+        }
+        appFolderPicker = AppFolderPicker(
+            surface,
+            highlighted = appFolders.indexOfFirst { it.name == current.applications.folderName } + 1
+        )
+    }
+
+    internal fun openAddToFolder(request: AppContextRequest) {
+        appFolderPicker = AppFolderPicker(request.target, request.app)
+    }
+
+    internal fun dismissAppFolderPicker(surface: LauncherSurface): Boolean {
+        if (appFolderPicker?.surface != surface) return false
+        appFolderPicker = null
+        return true
+    }
+
+    internal fun updateAppFolderPicker(picker: AppFolderPicker) {
+        if (appFolderPicker?.surface == picker.surface) appFolderPicker = picker
+    }
+
+    internal fun chooseAppCollection(surface: LauncherSurface, name: String?) {
+        if (name != null && appFolders.none { it.name == name }) return
+        dismissAppFolderPicker(surface)
+        val current = surfaceState(surface)
+        val applications = current.applications
+        val next = when {
+            applications.folderName == name && applications.folderSearch != null ->
+                applications.leaveFolderSearch().let { it.reconcile(applicationsCatalog(it)) }
+            applications.folderName == name && applications.query.isEmpty() ->
+                applications.targetResults()
+            else -> applications.leaveFolderSearch().copy(folderName = name, query = "").let {
+                it.resetListToTop(applicationsCatalog(it))
+            }
+        }
+        updateSurface(surface, current.copy(applications = next))
+    }
+
+    internal fun viewedFolder(surface: LauncherSurface): AppFolder? {
+        val applications = applicationsState(surface)
+        return appFolders.firstOrNull { it.name == applications.folderName && applications.folderSearch == null }
+    }
+
     fun applicationsState(surface: LauncherSurface): ApplicationsState =
         surfaceState(surface).applications
 
+    private fun applicationsCatalog(applications: ApplicationsState): List<LauncherApp> =
+        appFolderCatalog(apps, appFolders, applications.folderName.takeIf { applications.folderSearch == null })
+
     fun projectedApps(surface: LauncherSurface): List<LauncherApp> =
-        projectApplications(apps, applicationsState(surface).query)
+        applicationsState(surface).let { projectApplications(applicationsCatalog(it), it.query) }
 
     fun updateApplicationsQuery(surface: LauncherSurface, query: String) {
         val current = surfaceState(surface)
+        val applications = current.applications.beginFolderSearch()
         updateSurface(
             surface,
-            current.copy(applications = current.applications.withQuery(query, apps))
+            current.copy(applications = applications.withQuery(query, applicationsCatalog(applications)))
         )
     }
 
@@ -416,7 +580,8 @@ class LauncherState(
             return ApplicationsConfirmResult.NOTHING_SELECTED
         }
         if (current.applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
-            updateSurface(surface, current.copy(applications = current.applications.requestIme()))
+            val next = current.applications.beginFolderSearch().requestIme()
+            updateSurface(surface, current.copy(applications = next.reconcile(applicationsCatalog(next))))
             return ApplicationsConfirmResult.IME_REQUESTED
         }
         return if (selectedApp(surface) != null) {
@@ -424,6 +589,23 @@ class LauncherState(
         } else {
             ApplicationsConfirmResult.NOTHING_SELECTED
         }
+    }
+
+    val applicationsSearchShortcutEnabled: Boolean
+        get() = space(logicalFocus) == SpaceId.APPLICATIONS
+
+    /** Follows semantic focus, even when Android delivers the shortcut to the other host. */
+    fun toggleApplicationsSearch(): Boolean {
+        if (!applicationsSearchShortcutEnabled) return false
+        val surface = logicalFocus
+        val current = surfaceState(surface)
+        val applications = current.applications
+        val requestingIme = !applications.searchEditingRequested
+        val next = if (requestingIme) applications.beginFolderSearch().requestIme()
+        else if (applications.folderSearch != null) applications.leaveFolderSearch()
+        else applications.targetResults()
+        updateSurface(surface, current.copy(applications = next.reconcile(applicationsCatalog(next))))
+        return requestingIme
     }
 
     fun select(surface: LauncherSurface, index: Int) {
@@ -441,7 +623,7 @@ class LauncherState(
             SpaceId.APPLICATIONS -> current.copy(
                 applications = current.applications.select(
                     projectedApps(surface)[safe].componentKey,
-                    apps
+                    applicationsCatalog(current.applications)
                 )
             )
             SpaceId.SETTINGS -> current.copy(settingsSelection = safe)
@@ -455,7 +637,16 @@ class LauncherState(
             current.currentSpace == SpaceId.APPLICATIONS &&
             space != SpaceId.APPLICATIONS
         ) {
-            current.applications.copy(pendingImeRequestRevision = null)
+            val previous = current.applications
+            val restored = if (previous.folderSearch != null) {
+                previous.leaveFolderSearch().let { it.reconcile(applicationsCatalog(it)) }
+            } else previous
+            restored.copy(
+                pendingImeRequestRevision = null,
+                searchEditingRequested = false,
+                navigationRequest = restored.navigationRequest
+                    .takeUnless { it is ApplicationsNavigationRequest.ResetToTop }
+            )
         } else {
             current.applications
         }
@@ -474,6 +665,8 @@ class LauncherState(
 
     fun handleHome(surface: LauncherSurface) {
         if (!activate(surface)) return
+        dismissAppContextMenu(surface)
+        dismissAppFolderPicker(surface)
         val anchor = spaceConfiguration(surface).anchor
         val moved = space(surface) != anchor
         if (moved) {
@@ -514,16 +707,34 @@ class LauncherState(
         receiverSurface: LauncherSurface,
         hostRole: LauncherHostRole
     ): BackResult {
-        if (origin == BackOrigin.ANDROID_SYSTEM) activate(receiverSurface)
         val targetSurface = when (origin) {
             BackOrigin.SEMANTIC_INPUT -> logicalFocus
             BackOrigin.ANDROID_SYSTEM -> receiverSurface
         }
+        if (dismissAppContextMenu(targetSurface)) {
+            return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
+        }
+        val picker = appFolderPicker?.takeIf { it.surface == targetSurface }
+        if (picker != null) {
+            if (!picker.saving) {
+                if (picker.draft != null) {
+                    updateAppFolderPicker(picker.copy(draft = null, error = null))
+                } else {
+                    dismissAppFolderPicker(targetSurface)
+                }
+            }
+            return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
+        }
+        if (origin == BackOrigin.ANDROID_SYSTEM) activate(receiverSurface)
         val mayExitReceiver = targetSurface == receiverSurface &&
             hostRole == LauncherHostRole.PRIMARY_APP_FALLBACK
-        if (space(targetSurface) == SpaceId.APPLICATIONS && unwindApplications(targetSurface)) {
-            publishStatus("${targetSurface.label()} APPLICATIONS")
-            return BackResult(targetSurface, BackOutcome.LOCAL_UNWIND, finishReceiver = false)
+        if (space(targetSurface) == SpaceId.APPLICATIONS) {
+            val outcome = unwindApplications(targetSurface)
+            publishStatus(
+                "${targetSurface.label()} APPLICATIONS" +
+                    if (outcome == BackOutcome.CONSUMED_AT_ROOT) " root" else ""
+            )
+            return BackResult(targetSurface, outcome, finishReceiver = false)
         }
         val outcome = if (mayExitReceiver) {
             publishStatus("Leaving Somn app mode")
@@ -536,6 +747,10 @@ class LauncherState(
     }
 
     private fun updateSurface(surface: LauncherSurface, value: SurfaceState) {
+        if (value.currentSpace != SpaceId.APPLICATIONS) {
+            dismissAppContextMenu(surface)
+            dismissAppFolderPicker(surface)
+        }
         if (surface == LauncherSurface.PRIMARY) primarySurface = value else secondarySurface = value
     }
 
@@ -543,10 +758,12 @@ class LauncherState(
         return activate(surface)
     }
 
-    private fun enforceSecondaryFocusInvariant() {
-        if (!secondaryInteractive && logicalFocus == LauncherSurface.SECONDARY) {
-            logicalFocus = LauncherSurface.PRIMARY
+    private fun changeLogicalFocus(surface: LauncherSurface) {
+        if (logicalFocus != surface) {
+            appContextMenu = null
+            appFolderPicker = null
         }
+        logicalFocus = surface
     }
 
     private fun publishStatus(message: String) {
@@ -562,6 +779,7 @@ class LauncherState(
     ) {
         val current = surfaceState(surface)
         val applications = current.applications
+        val catalog = applicationsCatalog(applications)
         val projection = projectedApps(surface)
         val index = projection.indexOfFirst {
             it.componentKey == applications.selectedComponentKey
@@ -570,16 +788,13 @@ class LauncherState(
             LauncherCommand.UP -> {
                 if (applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) return
                 if (index <= 0) applications.targetSearch()
-                else applications.select(projection[index - 1].componentKey, apps)
+                else applications.select(projection[index - 1].componentKey, catalog)
             }
             LauncherCommand.DOWN -> {
                 if (applications.interactionTarget == ApplicationsInteractionTarget.SEARCH) {
-                    applications.copy(
-                        interactionTarget = ApplicationsInteractionTarget.LIST,
-                        pendingImeRequestRevision = null
-                    )
+                    applications.targetResults()
                 } else if (index >= 0 && index < projection.lastIndex) {
-                    applications.select(projection[index + 1].componentKey, apps)
+                    applications.select(projection[index + 1].componentKey, catalog)
                 } else {
                     return
                 }
@@ -601,7 +816,7 @@ class LauncherState(
                         ApplicationsViewportDirection.RIGHT
                     }
                 ) ?: return
-                applications.select(landing.selectedComponentKey, apps).copy(
+                applications.select(landing.selectedComponentKey, catalog).copy(
                     navigationRequest = ApplicationsNavigationRequest.LandViewport(
                         landing, viewport.generation
                     )
@@ -621,28 +836,29 @@ class LauncherState(
         ))
     }
 
-    private fun unwindApplications(surface: LauncherSurface): Boolean {
+    private fun unwindApplications(surface: LauncherSurface): BackOutcome {
         val current = surfaceState(surface)
         val applications = current.applications
         val next = when {
+            applications.folderSearch != null -> applications.leaveFolderSearch().let {
+                it.reconcile(applicationsCatalog(it))
+            }
             applications.interactionTarget == ApplicationsInteractionTarget.SEARCH ->
-                applications.copy(
-                    interactionTarget = ApplicationsInteractionTarget.LIST,
-                    pendingImeRequestRevision = null
-                )
+                applications.targetResults()
             applications.query.isNotEmpty() -> applications.withQuery("", apps)
-            else -> return false
+            else -> applications.resetListToTop(applicationsCatalog(applications))
         }
         updateSurface(surface, current.copy(applications = next))
-        return true
+        return if (next == applications) BackOutcome.CONSUMED_AT_ROOT else BackOutcome.LOCAL_UNWIND
     }
 
     private fun normalizeSpaceLanding(surface: LauncherSurface, space: SpaceId) {
         if (space != SpaceId.APPLICATIONS) return
         val current = surfaceState(surface)
+        val applications = current.applications.leaveFolderSearch()
         updateSurface(
             surface,
-            current.copy(applications = current.applications.normalizeLanding(apps))
+            current.copy(applications = applications.normalizeLanding(applicationsCatalog(applications)))
         )
     }
 

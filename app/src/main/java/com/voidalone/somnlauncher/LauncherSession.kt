@@ -14,13 +14,16 @@ import android.os.Process
 import android.os.UserHandle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONException
 
 private const val LAUNCHER_TAG = "SomnLauncher"
 
@@ -37,6 +40,7 @@ class LauncherSession(private val application: Application) {
     private val catalogAuthority = CatalogRefreshAuthority()
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val backdropPreferences = BackdropPreferencesRepository(application)
+    private val folderPreferences = AppFolderPreferences(application)
     private val appearanceUpdateMutex = Mutex()
     private val catalogRefreshReasons = linkedSetOf<String>()
     private var automaticRetryAvailable = true
@@ -100,6 +104,13 @@ class LauncherSession(private val application: Application) {
         launcherApps.registerCallback(packageCallback, mainHandler)
         processScope.launch {
             backdropPreferences.settings.collectLatest(state::updateBackdropSettings)
+        }
+        processScope.launch {
+            folderPreferences.folders.catch { error ->
+                if (error !is IOException && error !is JSONException) throw error
+                Log.e(LAUNCHER_TAG, "event=folders_read_failed", error)
+                state.updateStatus("Couldn't load app folders")
+            }.collectLatest(state::updateAppFolders)
         }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
     }
@@ -224,6 +235,39 @@ class LauncherSession(private val application: Application) {
         sourceSurface: LauncherSurface,
         hostRole: LauncherHostRole
     ) {
+        val menu = state.appContextMenu
+        if (menu != null && command != LauncherCommand.BACK) {
+            when (command) {
+                LauncherCommand.UP -> state.moveAppContextSelection(-1)
+                LauncherCommand.DOWN -> state.moveAppContextSelection(1)
+                LauncherCommand.CONFIRM -> activateAppContextAction(menu.source, menu.highlighted)
+                LauncherCommand.CONTEXT_COMMANDS -> state.dismissAppContextMenu(menu.source)
+                else -> Unit
+            }
+            return
+        }
+        val picker = state.appFolderPicker
+        if (picker != null && command != LauncherCommand.BACK) {
+            if (picker.saving) return
+            val choices = picker.choices(state.appFolders)
+            when (command) {
+                LauncherCommand.UP, LauncherCommand.DOWN -> if (picker.draft == null) {
+                    val delta = if (command == LauncherCommand.UP) -1 else 1
+                    state.updateAppFolderPicker(picker.copy(
+                        highlighted = (picker.highlighted + delta).coerceIn(choices.indices)
+                    ))
+                }
+                LauncherCommand.CONFIRM -> {
+                    val choice = if (picker.draft != null) AppFolderChoice.Save
+                    else choices.getOrNull(picker.highlighted)
+                    if (choice != null) activateAppFolderChoice(picker.surface, choice)
+                }
+                LauncherCommand.BROWSE_APP_FOLDERS, LauncherCommand.CONTEXT_COMMANDS ->
+                    state.dismissAppFolderPicker(picker.surface)
+                else -> Unit
+            }
+            return
+        }
         when (command) {
             LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT,
             LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE ->
@@ -240,7 +284,12 @@ class LauncherSession(private val application: Application) {
                 hostRole
             )
             LauncherCommand.TOGGLE_LOGICAL_FOCUS -> state.toggleLogicalFocus()
-            LauncherCommand.CONTEXT_COMMANDS -> state.updateStatus("Context / Commands is reserved; panel UI is pending")
+            LauncherCommand.TOGGLE_APPLICATIONS_SEARCH -> {
+                val target = state.logicalFocus
+                if (state.toggleApplicationsSearch()) showRemoteImeHint(sourceSurface, target)
+            }
+            LauncherCommand.CONTEXT_COMMANDS -> state.toggleAppContextMenu()
+            LauncherCommand.BROWSE_APP_FOLDERS -> state.browseAppFolders()
         }
     }
 
@@ -325,13 +374,7 @@ class LauncherSession(private val application: Application) {
             SpaceId.APPLICATIONS -> {
                 when (state.confirmApplications(surface)) {
                     ApplicationsConfirmResult.LAUNCH_SELECTED -> launchSelected(surface)
-                    ApplicationsConfirmResult.IME_REQUESTED -> {
-                        if (commandSourceSurface != surface) {
-                            state.updateStatus(
-                                "Keyboard requested • touch SEARCH here if it stays hidden"
-                            )
-                        }
-                    }
+                    ApplicationsConfirmResult.IME_REQUESTED -> showRemoteImeHint(commandSourceSurface, surface)
                     ApplicationsConfirmResult.NOTHING_SELECTED -> {
                         if (state.canRetryDiscovery) {
                             retryAppDiscovery()
@@ -342,6 +385,12 @@ class LauncherSession(private val application: Application) {
                 }
             }
             SpaceId.SETTINGS -> activateSettingsAction(host, surface)
+        }
+    }
+
+    private fun showRemoteImeHint(source: LauncherSurface, target: LauncherSurface) {
+        if (source != target) {
+            state.updateStatus("Keyboard requested • touch SEARCH here if it stays hidden")
         }
     }
 
@@ -490,6 +539,73 @@ class LauncherSession(private val application: Application) {
             state.updateStatus("Nothing is selected")
             return
         }
+        openApp(app, surface)
+    }
+
+    fun activateAppContextAction(surface: LauncherSurface, action: AppContextAction) {
+        val request = state.takeAppContextAction(surface, action) ?: return
+        when (action) {
+            AppContextAction.ADD_TO_FOLDER -> state.openAddToFolder(request)
+            AppContextAction.REMOVE_FROM_FOLDER -> {
+                val folder = state.viewedFolder(surface) ?: return
+                processScope.launch {
+                    val error = saveFolderChange { folderPreferences.remove(folder.name, request.app.componentKey) }
+                    state.updateStatus(error ?: "Removed from ${folder.name}")
+                }
+            }
+            else -> openApp(request.app, request.target, appInfo = action == AppContextAction.APP_INFO)
+        }
+    }
+
+    internal fun activateAppFolderChoice(surface: LauncherSurface, choice: AppFolderChoice) {
+        val picker = state.appFolderPicker?.takeIf { it.surface == surface && !it.saving } ?: return
+        val app = picker.app
+        when (choice) {
+            AppFolderChoice.AllApps -> if (app == null) state.chooseAppCollection(surface, null)
+            is AppFolderChoice.Folder -> if (picker.draft == null) {
+                if (app == null) state.chooseAppCollection(surface, choice.name)
+                else addAppToFolder(picker, app.componentKey, choice.name, create = false)
+            }
+            AppFolderChoice.NewFolder -> if (app != null && picker.draft == null) {
+                state.updateAppFolderPicker(picker.copy(draft = "", error = null))
+            }
+            AppFolderChoice.Cancel -> if (picker.draft != null) {
+                state.updateAppFolderPicker(picker.copy(draft = null, error = null))
+            }
+            AppFolderChoice.Save -> {
+                val name = picker.draft?.trim() ?: return
+                if (app == null) return
+                val error = appFolderNameError(name, state.appFolders)
+                if (error != null) state.updateAppFolderPicker(picker.copy(error = error))
+                else addAppToFolder(picker, app.componentKey, name, create = true)
+            }
+        }
+    }
+
+    private fun addAppToFolder(picker: AppFolderPicker, key: String, name: String, create: Boolean) {
+        val saving = picker.copy(saving = true, error = null)
+        state.updateAppFolderPicker(saving)
+        processScope.launch {
+            val error = saveFolderChange { folderPreferences.add(name, key, create) }
+            if (state.appFolderPicker === saving) {
+                if (error == null) state.dismissAppFolderPicker(picker.surface)
+                else state.updateAppFolderPicker(picker.copy(error = error))
+            }
+            state.updateStatus(error ?: "Added to $name")
+        }
+    }
+
+    private suspend fun saveFolderChange(change: suspend () -> String?): String? = try {
+        change()
+    } catch (error: IOException) {
+        Log.e(LAUNCHER_TAG, "event=folders_write_failed", error)
+        "Couldn't save app folders"
+    } catch (error: JSONException) {
+        Log.e(LAUNCHER_TAG, "event=folders_invalid", error)
+        "Couldn't read saved app folders"
+    }
+
+    private fun openApp(app: LauncherApp, surface: LauncherSurface, appInfo: Boolean = false) {
         if (surface == LauncherSurface.SECONDARY) {
             secondaryDisplayCoordinator.refreshTopology("secondary_app_launch")
         }
@@ -516,12 +632,18 @@ class LauncherSession(private val application: Application) {
         try {
             if (surface == LauncherSurface.SECONDARY) beforeSecondaryLaunch?.invoke()
             val options = ActivityOptions.makeBasic().apply { launchDisplayId = targetDisplayId }
-            launcherApps.startMainActivity(app.component, app.user, null, options.toBundle())
-            state.updateStatus("Launch requested: ${app.label} → display $targetDisplayId")
-            Log.i(LAUNCHER_TAG, "event=app_launch component=${app.component.flattenToShortString()} displayId=$targetDisplayId surface=$surface")
+            if (appInfo) {
+                launcherApps.startAppDetailsActivity(app.component, app.user, null, options.toBundle())
+                state.updateStatus("App info requested: ${app.label}")
+            } else {
+                launcherApps.startMainActivity(app.component, app.user, null, options.toBundle())
+                state.updateStatus("Launch requested: ${app.label} → display $targetDisplayId")
+            }
+            Log.i(LAUNCHER_TAG, "event=${if (appInfo) "app_info" else "app_launch"} component=${app.component.flattenToShortString()} displayId=$targetDisplayId surface=$surface")
         } catch (error: Exception) {
-            state.updateStatus("Launch failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}")
-            Log.e(LAUNCHER_TAG, "Launch failed for ${app.component}", error)
+            val operation = if (appInfo) "App info" else "Launch"
+            state.updateStatus("$operation failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}")
+            Log.e(LAUNCHER_TAG, "$operation failed for ${app.component}", error)
         }
     }
 

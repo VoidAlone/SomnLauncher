@@ -287,3 +287,22 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The secondary compatibility workspace and fallback Presentation stay opaque: neither owns the display's Home task or guarantees a wallpaper layer behind it. Native secondary wallpaper still depends on the OEM providing a wallpaper layer for that display; the public wallpaper support check is not per-display.
 - Thor retest confirmed the top display shows the selected live wallpaper and the lower display uses SystemUI's static wallpaper service. It initially showed the built-in wallpaper, then showed a user-selected static image while the top continued playing the live wallpaper.
 - Expanded behavior built and installed successfully; tested visually on the Thor.
+
+## Apps Back and search shortcuts
+
+- Back still leaves Search first and clears a nonempty query second. Back in the unfiltered list stays in Apps, selects the first app, and requests an absolute-top scroll even if that app was already selected after a touch scroll. An empty list has nothing to reset. Home and the other display's Apps state are unchanged; Android Back targets its receiving host, while B/Escape follow logical focus.
+- X and Ctrl+F follow logical focus in Apps, open the native editor directly (including from a merely highlighted Search row), and return to results on the next press without clearing text. Held keys do not toggle repeatedly, and plain F retains its existing behavior. A remote IME request is best-effort: Android still owns window/IME routing, and Somn shows the same touch fallback hint as remote Confirm.
+- Debug build and unit tests passed. Thor feedback confirmed Back-to-top and the X search shortcut.
+
+## Apps context menu
+
+- Square/Select or the selection's **Options** button opens an in-surface menu for that app. Controller Up/Down selects an enabled action, A confirms, and Select, Back on the menu's target surface, or an outside tap dismisses. The editor hides while the menu is up; query and Search target still unwind in their prior order. B follows logical focus; Android Back still targets its receiver, so a remote Android Back follows normal receiver handling and a focus change closes the menu.
+- **Open on top**, **Open on bottom**, and **App info** carry the source app's component/user rather than the destination's selection. Bottom is disabled without an eligible workspace; launch rechecks the display and keeps the Presentation handoff. The actions do not assign logical focus; if the handoff removes the only bottom host, normal topology handling returns focus to primary. App info requests the source display via Android's `LauncherApps` API; placement is subject to Android.
+- Added state cases for cross-display identity, unavailable bottom, and Back order. Debug build and unit tests passed; the menu was accepted after a Thor trial.
+
+## Manual Apps folders
+
+- **Options → Add to folder…** adds the selected app to an existing folder or creates a named one with the Android IME. Use Up/Down and A in the picker, A or IME Done to save a new folder, and B to go back. **Remove from this folder** is available only in that folder and removes membership, not the app. The folder remains available when empty.
+- Tap **Folders** in Apps or press **Start** to pick a collection, including **All Apps**. Start is scoped to Apps and avoids changing the context button, viewport jumps, or shoulders. Rows stay in the existing continuous catalog order. Folder names and component keys are shared and saved in the existing preferences DataStore; each logical display keeps its own current collection and selection in memory. Unavailable apps stay in the saved membership but are hidden until they return.
+- X/Ctrl+F and touch Search always search the full catalog. From a folder, Down or tapping a result leaves global results available for launching; X out of the editor or Back from the editor/results restores the folder and its prior selection and clears that temporary query. All Apps keeps its existing X and Back behavior. Android can require touching the editor on the target display to raise its IME.
+- Debug build and unit tests passed; the folder flow worked in a Thor trial. Rename/delete, automatic folders, favorites, and a visual rail are deferred.

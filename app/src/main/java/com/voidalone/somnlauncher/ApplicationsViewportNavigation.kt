@@ -305,10 +305,11 @@ class ApplicationsViewportRegistry {
         surface: LauncherSurface,
         owner: ApplicationsViewportOwner,
         generation: ApplicationsViewportGeneration
-    ) {
-        val slot = slots[surface] ?: return
-        if (slot.owner !== owner || slot.generation != generation) return
+    ): Boolean {
+        val slot = slots[surface] ?: return false
+        if (slot.owner !== owner || slot.generation != generation) return false
         slots[surface] = slot.copy(observation = null)
+        return true
     }
 
     @Synchronized

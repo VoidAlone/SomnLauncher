@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.somnPreferences: DataStore<Preferences> by preferencesDataStore(name = "somn_preferences")
+internal val Context.somnPreferences: DataStore<Preferences> by preferencesDataStore(name = "somn_preferences")
 
 data class BackdropSettings(
     val uri: String? = null,

@@ -4,7 +4,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 
 @Composable
-fun LauncherScreen(
+internal fun LauncherScreen(
     state: LauncherState,
     applicationIconLoader: ApplicationIconLoader,
     applicationsViewportRegistry: ApplicationsViewportRegistry,
@@ -24,14 +24,46 @@ fun LauncherScreen(
     onSearchTouch: () -> Unit,
     onConsumeImeRequest: (Long) -> Unit,
     onTextInputActiveChanged: (Boolean) -> Unit,
+    onAppContextAction: (AppContextAction) -> Unit,
+    onAppFolderChoice: (AppFolderChoice) -> Unit,
     allowSystemWallpaper: Boolean = false
 ) {
     val applicationsListState = rememberLazyListState()
+    val menu = state.appContextMenu?.takeIf { it.source == surface }
+    val picker = state.appFolderPicker?.takeIf { it.surface == surface }
     LauncherShell(
         state = state,
         surface = surface,
         allowSystemWallpaper = allowSystemWallpaper,
-        onSpaceChange = onSpaceChange
+        onSpaceChange = onSpaceChange,
+        overlay = {
+            if (menu != null) {
+                AppContextOverlay(
+                    menu = menu,
+                    actions = state.appContextActions(),
+                    isEnabled = state::appContextActionEnabled,
+                    onAction = onAppContextAction,
+                    onDismiss = { state.dismissAppContextMenu(surface) }
+                )
+            }
+            if (picker != null) {
+                AppFolderOverlay(
+                    picker = picker,
+                    folders = state.appFolders,
+                    onDraftChange = {
+                        val current = state.appFolderPicker
+                        if (current?.surface == surface && !current.saving && current.draft != null) {
+                            state.updateAppFolderPicker(current.copy(draft = it, error = null))
+                        }
+                    },
+                    onTextInputActiveChanged = onTextInputActiveChanged,
+                    onChoice = onAppFolderChoice,
+                    onDismiss = {
+                        if (state.appFolderPicker?.saving == false) state.dismissAppFolderPicker(surface)
+                    }
+                )
+            }
+        }
     ) {
         when (state.space(surface)) {
             SpaceId.AMBIENT -> AmbientPage()
@@ -58,7 +90,8 @@ fun LauncherScreen(
                 onApplicationsQueryChange,
                 onSearchTouch,
                 onConsumeImeRequest,
-                onTextInputActiveChanged
+                onTextInputActiveChanged,
+                menuOpen = menu != null || picker != null
             )
             SpaceId.SETTINGS -> SettingsPage(state, surface, onSelectAndActivateSetting)
         }

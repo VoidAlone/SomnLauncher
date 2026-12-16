@@ -102,6 +102,10 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
                         state.consumeApplicationsImeRequest(LauncherSurface.SECONDARY, it)
                     },
                     onTextInputActiveChanged = { textInputActive = it },
+                    onAppContextAction = {
+                        session.activateAppContextAction(LauncherSurface.SECONDARY, it)
+                    },
+                    onAppFolderChoice = { session.activateAppFolderChoice(LauncherSurface.SECONDARY, it) },
                     allowSystemWallpaper = wallpaperSupported
                 )
             }
@@ -150,7 +154,9 @@ abstract class SecondarySurfaceActivity : ComponentActivity(), BackdropPickerOwn
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val input = inputMapper.process(event, textInputActive = textInputActive)
+        val input = inputMapper.process(
+            event, textInputActive, state.applicationsSearchShortcutEnabled
+        )
         if (session.dispatchInput(this, input, LauncherSurface.SECONDARY, hostRole)) return true
         if (input.consume) return true
         return super.dispatchKeyEvent(event)
