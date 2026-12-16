@@ -132,8 +132,15 @@ class LauncherCommandBindings(
 data class SemanticInputResult(
     val command: LauncherCommand?,
     val consume: Boolean,
-    val control: InputControl?
+    val control: InputControl?,
+    val isHardwareRepeat: Boolean = false
 )
+
+internal fun LauncherCommand.isApplicationsViewportJump(space: SpaceId): Boolean =
+    space == SpaceId.APPLICATIONS && (this == LauncherCommand.LEFT || this == LauncherCommand.RIGHT)
+
+internal fun SemanticInputResult.suppressesRepeatIn(space: SpaceId): Boolean =
+    isHardwareRepeat && command?.isApplicationsViewportJump(space) == true
 
 data class SemanticInputDispatchDecision(
     val command: LauncherCommand,
@@ -209,7 +216,9 @@ class SemanticInputMapper(
         lastControl = input.control
         lastEventTime = input.eventTime
         lastDeviceId = input.deviceId
-        return SemanticInputResult(command, consume = true, control = input.control)
+        return SemanticInputResult(
+            command, consume = true, control = input.control, isHardwareRepeat = input.repeatCount > 0
+        )
     }
 
     private fun isThorAliasPair(

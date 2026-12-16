@@ -252,6 +252,7 @@ class LauncherSession(private val application: Application) {
         hostRole: LauncherHostRole
     ): Boolean {
         val decision = semanticInputDispatchDecision(input) ?: return false
+        if (input.suppressesRepeatIn(state.space(state.logicalFocus))) return true
         if (decision.command == LauncherCommand.BACK) {
             handleBack(
                 host,
@@ -545,10 +546,7 @@ internal fun navigateFromLogicalFocus(
     viewports: ApplicationsViewportRegistry
 ) {
     val targetSurface = state.logicalFocus
-    val viewport = if (
-        (command == LauncherCommand.LEFT || command == LauncherCommand.RIGHT) &&
-        state.space(targetSurface) == SpaceId.APPLICATIONS
-    ) {
+    val viewport = if (command.isApplicationsViewportJump(state.space(targetSurface))) {
         val identity = ApplicationsProjectionIdentity.of(
             state.projectedApps(targetSurface).map(LauncherApp::componentKey)
         )
@@ -556,7 +554,11 @@ internal fun navigateFromLogicalFocus(
     } else {
         null
     }
+    val before = state.applicationsState(targetSurface).navigationRequest
     state.navigate(command, targetSurface, viewport)
+    if (viewport != null && state.applicationsState(targetSurface).navigationRequest !== before) {
+        viewports.consume(targetSurface, viewport)
+    }
 }
 
 fun isDiagnosticsAvailable(applicationFlags: Int): Boolean =

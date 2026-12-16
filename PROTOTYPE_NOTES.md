@@ -267,3 +267,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug` passed. No install, connected test, or other device action was performed.
 - After `adb install -r`, HOME still resolved to Somn and `dual_screen_display_mode` remained `0`. Waking the lower panel restored `SecondaryHomeActivity` as native display-4 Home without creating `SecondaryWorkspaceActivity`.
 - Final Pass 2 hardware validation traversed the narrow Settings Actions list by controller to its last row; the captured viewport kept `OPEN DIAGNOSTICS` selected and visible. `CLEAR BACKDROP` removed the stored URI, released its persisted permission, and rendered the solid fallback on both displays while preserving the focal point.
+
+## Apps vertical navigation iteration
+
+- Controller Up/Down into or within the Apps list centers the selected row using its measured height. Non-animated scrolling keeps rapid repeats responsive; the list clamps normally at either end without extra padding.
+- Touch remains free-scrolling; a layout refresh alone does not bring the old selection back after touch.
+- Apps Left/Right jumps to the adjacent viewport using the fully visible row boundaries, with a center selection and normal end clamping. It uses the measured fixed row geometry and exact scroll offset, with no page UI. Hardware repeats are ignored for these two commands; fast presses before a fresh viewport is published are not queued.
+- Debug build and unit tests passed. Thor feedback confirmed improved Up/Down tracking and Left/Right jumps; some visual ghosting remains during vertical movement.

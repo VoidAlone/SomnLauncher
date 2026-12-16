@@ -42,6 +42,21 @@ class SemanticInputMapperTest {
     }
 
     @Test
+    fun hardwareRepeatSuppressionIsScopedToHorizontalAppsNavigation() {
+        val mapper = SemanticInputMapper()
+        val first = mapper.process(input(InputControl.DPAD_RIGHT))
+        val rightRepeat = mapper.process(input(InputControl.DPAD_RIGHT, repeat = 1))
+        val leftRepeat = mapper.process(input(InputControl.DPAD_LEFT, repeat = 1))
+        val downRepeat = mapper.process(input(InputControl.DPAD_DOWN, repeat = 1))
+
+        assertFalse(first.suppressesRepeatIn(SpaceId.APPLICATIONS))
+        assertTrue(rightRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
+        assertTrue(leftRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
+        assertFalse(rightRepeat.suppressesRepeatIn(SpaceId.SETTINGS))
+        assertFalse(downRepeat.suppressesRepeatIn(SpaceId.APPLICATIONS))
+    }
+
+    @Test
     fun orphanDirectionalUpRecoversTouchModeSwallowedDownWithoutDoublingNormalPress() {
         val mapper = SemanticInputMapper()
 
@@ -50,6 +65,7 @@ class SemanticInputMapperTest {
         )
         assertEquals(LauncherCommand.RIGHT, orphanUp.command)
         assertTrue(orphanUp.consume)
+        assertFalse(orphanUp.suppressesRepeatIn(SpaceId.APPLICATIONS))
 
         val down = mapper.process(input(InputControl.DPAD_RIGHT, time = 200))
         val matchingUp = mapper.process(

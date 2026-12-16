@@ -9,34 +9,53 @@ interface ApplicationProjectionItem {
 
 enum class ApplicationsInteractionTarget { SEARCH, LIST }
 
+/** Identity of a single controller move into or within the list. */
+sealed interface ApplicationsNavigationRequest {
+    class CenterSelection internal constructor() : ApplicationsNavigationRequest
+    class LandViewport internal constructor(
+        val landing: ApplicationsViewportLanding,
+        val generation: ApplicationsViewportGeneration
+    ) : ApplicationsNavigationRequest
+}
+
 /**
  * Per-surface Applications state. Catalog data remains shared and canonical; only query,
- * selection identity, interaction target, and the one-shot IME request live here.
+ * selection identity, interaction target, and one-shot UI requests live here.
  */
 data class ApplicationsState(
     val query: String = "",
     val selectedComponentKey: String? = null,
     val interactionTarget: ApplicationsInteractionTarget = ApplicationsInteractionTarget.LIST,
     val imeRequestRevision: Long = 0,
-    val pendingImeRequestRevision: Long? = null
+    val pendingImeRequestRevision: Long? = null,
+    val navigationRequest: ApplicationsNavigationRequest? = null
 ) {
     fun reconcile(catalog: List<ApplicationProjectionItem>): ApplicationsState {
         val projection = projectApplications(catalog, query)
         val selected = selectedComponentKey?.takeIf { key ->
             projection.any { it.componentKey == key }
         } ?: projection.firstOrNull()?.componentKey
-        return copy(selectedComponentKey = selected)
+        return copy(
+            selectedComponentKey = selected,
+            navigationRequest = navigationRequest.takeIf {
+                selected == selectedComponentKey
+            }
+        )
     }
 
     fun withQuery(query: String, catalog: List<ApplicationProjectionItem>): ApplicationsState =
-        copy(query = query).reconcile(catalog)
+        copy(
+            query = query,
+            navigationRequest = navigationRequest.takeIf { query == this.query }
+        ).reconcile(catalog)
 
     fun select(componentKey: String, catalog: List<ApplicationProjectionItem>): ApplicationsState =
         if (projectApplications(catalog, query).any { it.componentKey == componentKey }) {
             copy(
                 selectedComponentKey = componentKey,
                 interactionTarget = ApplicationsInteractionTarget.LIST,
-                pendingImeRequestRevision = null
+                pendingImeRequestRevision = null,
+                navigationRequest = null
             )
         } else {
             this
@@ -45,7 +64,8 @@ data class ApplicationsState(
     fun targetSearch(): ApplicationsState =
         copy(
             interactionTarget = ApplicationsInteractionTarget.SEARCH,
-            pendingImeRequestRevision = null
+            pendingImeRequestRevision = null,
+            navigationRequest = null
         )
 
     fun requestIme(): ApplicationsState {
@@ -64,7 +84,8 @@ data class ApplicationsState(
         copy(
             query = "",
             interactionTarget = ApplicationsInteractionTarget.LIST,
-            pendingImeRequestRevision = null
+            pendingImeRequestRevision = null,
+            navigationRequest = null
         ).reconcile(catalog)
 }
 

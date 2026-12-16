@@ -123,38 +123,56 @@ fun applicationsCurrentViewportObservation(
     )
 }
 
-enum class ApplicationsPageDirection { UP, DOWN }
+enum class ApplicationsViewportDirection { LEFT, RIGHT }
 
-fun applicationsPageTarget(
+data class ApplicationsViewportLanding(
+    val firstVisibleIndex: Int,
+    val scrollOffset: Int,
+    val selectedComponentKey: String
+)
+
+fun applicationsViewportLanding(
     expectedProjection: ApplicationsProjectionIdentity,
     observation: ApplicationsViewportObservation?,
     selectedComponentKey: String?,
-    direction: ApplicationsPageDirection
-): String? {
+    direction: ApplicationsViewportDirection
+): ApplicationsViewportLanding? {
     if (observation == null ||
         observation.projectionIdentity != expectedProjection ||
         observation.isScrollInProgress ||
-        expectedProjection.componentKeys.isEmpty()
+        selectedComponentKey !in expectedProjection.componentKeys
     ) {
         return null
     }
-    val selectedIndex = expectedProjection.componentKeys.indexOf(selectedComponentKey)
-    if (selectedIndex < 0) return null
 
     val intersecting = observation.visibleRows.filter { row ->
         rowEnd(row) > observation.viewportStartOffset.toLong() &&
             row.offset < observation.viewportEndOffset
-    }
-    if (intersecting.isEmpty()) return null
-    val fullyVisibleCount = intersecting.count { row ->
+    }.sortedBy(ApplicationsVisibleRow::index)
+    val first = intersecting.firstOrNull() ?: return null
+    val full = intersecting.filter { row ->
         row.offset >= observation.viewportStartOffset &&
-            rowEnd(row) <= observation.viewportEndOffset.toLong()
+            rowEnd(row) <= observation.viewportEndOffset
     }
-    val stride = fullyVisibleCount.coerceAtLeast(1)
-    val delta = if (direction == ApplicationsPageDirection.UP) -stride else stride
-    return expectedProjection.componentKeys[(selectedIndex + delta).coerceIn(
-        expectedProjection.componentKeys.indices
-    )]
+    // The Apps LazyColumn has uniform rows with no spacing or content padding.
+    val rowSize = first.size.toLong()
+    val extent = observation.viewportExtent.toLong()
+    val currentTop = first.index * rowSize + observation.viewportStartOffset - first.offset
+    val requestedTop = when (direction) {
+        ApplicationsViewportDirection.RIGHT -> ((full.lastOrNull() ?: first).index + 1) * rowSize
+        ApplicationsViewportDirection.LEFT ->
+            (full.firstOrNull() ?: intersecting.last()).index * rowSize - extent
+    }
+    val lastTop = (expectedProjection.size * rowSize - extent).coerceAtLeast(0)
+    val top = requestedTop.coerceIn(0, lastTop)
+    if (top == currentTop) return null
+    val centerIndex = ((top + extent / 2) / rowSize).toInt()
+        .coerceIn(expectedProjection.componentKeys.indices)
+    return ApplicationsViewportLanding(
+        firstVisibleIndex = (top / rowSize).toInt(),
+        scrollOffset = (top % rowSize).toInt(),
+        selectedComponentKey = expectedProjection.componentKeys[centerIndex]
+    )
 }
 
 sealed interface ApplicationsSelectionReveal {
@@ -330,6 +348,13 @@ class ApplicationsViewportRegistry {
             it.projectionIdentity == expectedProjection &&
                 it.generation == slots[surface]?.generation
         }
+
+    /** A second press must wait for the landing's layout publication, not reuse the old rows. */
+    @Synchronized
+    fun consume(surface: LauncherSurface, observation: ApplicationsViewportObservation) {
+        val slot = slots[surface] ?: return
+        if (slot.observation === observation) slots[surface] = slot.copy(observation = null)
+    }
 
     private fun isAuthoritative(
         surface: LauncherSurface,

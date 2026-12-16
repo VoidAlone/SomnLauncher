@@ -9,37 +9,32 @@ class ApplicationsViewportNavigationTest {
     private val projection = identity(10)
 
     @Test
-    fun pageStrideCountsOnlyFullyVisibleRows() {
+    fun viewportJumpsUseVisibleEdgesRatherThanSelection() {
+        val longer = identity(15)
         val complete = observation(
-            projection,
+            longer,
             0,
             40,
-            rows = rows(0 to 0, 1 to 10, 2 to 20, 3 to 30)
+            rows = rows(2 to 0, 3 to 10, 4 to 20, 5 to 30)
         )
         val partialEdges = observation(
-            projection,
+            longer,
             0,
-            40,
-            rows = rows(0 to -5, 1 to 5, 2 to 15, 3 to 25, 4 to 35)
+            42,
+            rows = rows(5 to -5, 6 to 5, 7 to 15, 8 to 25, 9 to 35)
         )
 
         assertEquals(
-            "app-8",
-            applicationsPageTarget(
-                projection,
-                complete,
-                "app-4",
-                ApplicationsPageDirection.DOWN
-            )
+            ApplicationsViewportLanding(6, 0, "app-8"),
+            applicationsViewportLanding(longer, complete, "app-2", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            "app-1",
-            applicationsPageTarget(
-                projection,
-                partialEdges,
-                "app-4",
-                ApplicationsPageDirection.UP
-            )
+            ApplicationsViewportLanding(9, 0, "app-11"),
+            applicationsViewportLanding(longer, partialEdges, "app-6", ApplicationsViewportDirection.RIGHT)
+        )
+        assertEquals(
+            ApplicationsViewportLanding(1, 8, "app-3"),
+            applicationsViewportLanding(longer, partialEdges, "app-8", ApplicationsViewportDirection.LEFT)
         )
     }
 
@@ -59,50 +54,58 @@ class ApplicationsViewportNavigationTest {
         )
 
         assertEquals(
-            "app-5",
-            applicationsPageTarget(
+            ApplicationsViewportLanding(5, 0, "app-5"),
+            applicationsViewportLanding(
                 projection,
                 oversized,
                 "app-4",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
         assertNull(
-            applicationsPageTarget(
+            applicationsViewportLanding(
                 projection,
                 outside,
                 "app-4",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
         assertNull(
-            applicationsPageTarget(
+            applicationsViewportLanding(
                 projection,
                 observation(projection, 0, 20, emptyList()),
                 "app-4",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
     }
 
     @Test
-    fun pageTargetClampsShortProjectionAndRequiresSelection() {
+    fun viewportLandingClampsAtBothEndsAndRequiresSelection() {
         val short = identity(2)
-        val viewport = observation(short, 0, 50, rows(0 to 0, 1 to 10))
-
-        assertEquals(
-            "app-0",
-            applicationsPageTarget(short, viewport, "app-0", ApplicationsPageDirection.UP)
+        val shortViewport = observation(short, 0, 50, rows(0 to 0, 1 to 10))
+        val viewport = observation(projection, 0, 35, rows(5 to 0, 6 to 10, 7 to 20, 8 to 30))
+        val end = observation(projection, 0, 35, rows(6 to -5, 7 to 5, 8 to 15, 9 to 25))
+        val nearStart = observation(projection, 0, 35, rows(0 to -5, 1 to 5, 2 to 15, 3 to 25))
+        assertNull(
+            applicationsViewportLanding(short, shortViewport, "app-0", ApplicationsViewportDirection.RIGHT)
         )
         assertEquals(
-            "app-1",
-            applicationsPageTarget(short, viewport, "app-0", ApplicationsPageDirection.DOWN)
+            ApplicationsViewportLanding(6, 5, "app-8"),
+            applicationsViewportLanding(projection, viewport, "app-5", ApplicationsViewportDirection.RIGHT)
+        )
+        assertEquals(
+            ApplicationsViewportLanding(0, 0, "app-1"),
+            applicationsViewportLanding(projection, nearStart, "app-1", ApplicationsViewportDirection.LEFT)
         )
         assertNull(
-            applicationsPageTarget(short, viewport, null, ApplicationsPageDirection.DOWN)
+            applicationsViewportLanding(projection, end, "app-8", ApplicationsViewportDirection.RIGHT)
         )
         assertNull(
-            applicationsPageTarget(short, viewport, "missing", ApplicationsPageDirection.DOWN)
+            applicationsViewportLanding(projection, viewport, null, ApplicationsViewportDirection.RIGHT)
+        )
+        assertNull(
+            applicationsViewportLanding(projection, viewport, "missing", ApplicationsViewportDirection.RIGHT)
         )
     }
 
@@ -119,22 +122,22 @@ class ApplicationsViewportNavigationTest {
             )
         )
         assertEquals(
-            "omega",
-            applicationsPageTarget(
+            ApplicationsViewportLanding(1, 0, "omega"),
+            applicationsViewportLanding(
                 filtered,
                 viewport,
                 "alpha",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
 
         val reordered = ApplicationsProjectionIdentity.of(listOf("gamma", "alpha", "omega"))
         assertNull(
-            applicationsPageTarget(
+            applicationsViewportLanding(
                 reordered,
                 viewport,
                 "alpha",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
         assertNull(
@@ -150,7 +153,7 @@ class ApplicationsViewportNavigationTest {
     }
 
     @Test
-    fun invalidEmptyAndScrollingMeasurementsDoNotPage() {
+    fun invalidEmptyAndScrollingMeasurementsDoNotJump() {
         assertNull(
             applicationsViewportObservation(
                 projection,
@@ -179,11 +182,11 @@ class ApplicationsViewportNavigationTest {
             scrolling = true
         )
         assertNull(
-            applicationsPageTarget(
+            applicationsViewportLanding(
                 projection,
                 scrolling,
                 "app-0",
-                ApplicationsPageDirection.DOWN
+                ApplicationsViewportDirection.RIGHT
             )
         )
     }

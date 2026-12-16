@@ -159,6 +159,8 @@ private fun ApplicationList(
         projectedApps.map(LauncherApp::componentKey)
     )
     val selectedComponentKey = applications.selectedComponentKey
+    val navigationRequest = applications.navigationRequest
+    val selectionIdentity = selectedComponentKey to projectionIdentity
     val measurementIdentity = ApplicationsViewportMeasurementIdentity(
         query = applications.query,
         catalog = state.apps
@@ -177,6 +179,12 @@ private fun ApplicationList(
     }
     var acknowledgedTouchEpoch by remember(viewportOwner, surface) {
         mutableStateOf(viewportTouchEpoch)
+    }
+    var acknowledgedNavigation by remember(viewportOwner, surface) {
+        mutableStateOf(navigationRequest)
+    }
+    var touchSuppressedSelection by remember(viewportOwner, surface) {
+        mutableStateOf<Pair<String?, ApplicationsProjectionIdentity>?>(null)
     }
     DisposableEffect(
         measurementGeneration,
@@ -243,17 +251,32 @@ private fun ApplicationList(
     )
     LaunchedEffect(
         revealTrigger,
+        navigationRequest,
         measurementGeneration,
         viewportTouchEpoch,
         viewportEnabled,
         surface,
         listState
     ) {
-        if (acknowledgedTouchEpoch != viewportTouchEpoch) {
+        if (acknowledgedTouchEpoch != viewportTouchEpoch || viewportTouchActive) {
             acknowledgedTouchEpoch = viewportTouchEpoch
+            acknowledgedNavigation = navigationRequest
+            touchSuppressedSelection = selectionIdentity
             return@LaunchedEffect
         }
-        if (!viewportEnabled || viewportTouchActive) return@LaunchedEffect
+        if (!viewportEnabled) {
+            acknowledgedNavigation = navigationRequest
+            return@LaunchedEffect
+        }
+        val pendingNavigation = navigationRequest.takeIf { it !== acknowledgedNavigation }
+        val centerSelection = pendingNavigation is ApplicationsNavigationRequest.CenterSelection
+        val viewportLanding = (pendingNavigation as? ApplicationsNavigationRequest.LandViewport)
+            ?.takeIf { it.generation == measurementGeneration }?.landing
+        // A layout-only update after touch must not reveal the old selection again.
+        if (!centerSelection && viewportLanding == null &&
+            touchSuppressedSelection == selectionIdentity
+        ) return@LaunchedEffect
+        touchSuppressedSelection = null
         val observation = snapshotFlow {
             ApplicationsPublicationSnapshot(
                 viewport = listState.applicationsViewportSnapshot(),
@@ -261,13 +284,37 @@ private fun ApplicationList(
                 touchActive = viewportTouchActive
             ).currentObservation(projectionIdentity, measurementGeneration)
         }.first { it != null } ?: return@LaunchedEffect
-        if (!selectionStillMatches(
-                state,
-                surface,
-                selectedComponentKey,
-                projectionIdentity
-            )
-        ) {
+        fun selectionStillCurrent() = selectionStillMatches(
+            state,
+            surface,
+            selectedComponentKey,
+            projectionIdentity,
+            navigationRequest
+        )
+        if (!selectionStillCurrent()) return@LaunchedEffect
+        if (viewportLanding != null) {
+            listState.scrollToItem(viewportLanding.firstVisibleIndex, viewportLanding.scrollOffset)
+            acknowledgedNavigation = navigationRequest
+            return@LaunchedEffect
+        }
+        if (centerSelection) {
+            val index = projectionIdentity.componentKeys.indexOf(selectedComponentKey)
+            if (index < 0) return@LaunchedEffect
+            // Jump only when needed, then center using the row's actual measured size.
+            // Non-animated scrolling lets rapid repeats converge on the latest selection.
+            if (observation.visibleRows.none { it.index == index }) {
+                listState.scrollToItem(index)
+                if (!selectionStillCurrent()) return@LaunchedEffect
+            }
+            val layout = listState.layoutInfo
+            val row = layout.visibleItemsInfo.firstOrNull {
+                it.index == index && it.key == selectedComponentKey
+            } ?: return@LaunchedEffect
+            val centeredOffset = layout.viewportStartOffset +
+                (layout.viewportEndOffset - layout.viewportStartOffset - row.size) / 2
+            val delta = row.offset - centeredOffset
+            if (delta != 0) listState.scrollBy(delta.toFloat())
+            acknowledgedNavigation = navigationRequest
             return@LaunchedEffect
         }
         when (
@@ -284,15 +331,6 @@ private fun ApplicationList(
                 listState.scrollToItem(reveal.index)
             is ApplicationsSelectionReveal.AlignStart ->
                 listState.scrollToItem(reveal.index, 0)
-        }
-        if (!selectionStillMatches(
-                state,
-                surface,
-                selectedComponentKey,
-                projectionIdentity
-            )
-        ) {
-            return@LaunchedEffect
         }
     }
     Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
@@ -490,12 +528,19 @@ private fun selectionStillMatches(
     state: LauncherState,
     surface: LauncherSurface,
     selectedComponentKey: String?,
-    projectionIdentity: ApplicationsProjectionIdentity
-): Boolean =
-    state.applicationsState(surface).selectedComponentKey == selectedComponentKey &&
+    projectionIdentity: ApplicationsProjectionIdentity,
+    navigationRequest: ApplicationsNavigationRequest?
+): Boolean {
+    if (state.space(surface) != SpaceId.APPLICATIONS ||
+        (surface == LauncherSurface.SECONDARY && !state.secondaryInteractive)
+    ) return false
+    val current = state.applicationsState(surface)
+    return current.selectedComponentKey == selectedComponentKey &&
+        current.navigationRequest === navigationRequest &&
         ApplicationsProjectionIdentity.of(
             state.projectedApps(surface).map(LauncherApp::componentKey)
         ) == projectionIdentity
+}
 
 @Composable
 private fun ApplicationRow(

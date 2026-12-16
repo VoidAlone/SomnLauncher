@@ -586,26 +586,39 @@ class LauncherState(
             }
             LauncherCommand.LEFT, LauncherCommand.RIGHT -> {
                 if (applications.interactionTarget != ApplicationsInteractionTarget.LIST ||
-                    projection.isEmpty()
+                    viewport == null
                 ) return
                 val identity = ApplicationsProjectionIdentity.of(
                     projection.map(LauncherApp::componentKey)
                 )
-                val target = applicationsPageTarget(
+                val landing = applicationsViewportLanding(
                     expectedProjection = identity,
                     observation = viewport,
                     selectedComponentKey = applications.selectedComponentKey,
                     direction = if (command == LauncherCommand.LEFT) {
-                        ApplicationsPageDirection.UP
+                        ApplicationsViewportDirection.LEFT
                     } else {
-                        ApplicationsPageDirection.DOWN
+                        ApplicationsViewportDirection.RIGHT
                     }
                 ) ?: return
-                applications.select(target, apps)
+                applications.select(landing.selectedComponentKey, apps).copy(
+                    navigationRequest = ApplicationsNavigationRequest.LandViewport(
+                        landing, viewport.generation
+                    )
+                )
             }
             else -> return
         }
-        updateSurface(surface, current.copy(applications = next))
+        val verticalMove = (command == LauncherCommand.UP || command == LauncherCommand.DOWN) &&
+            next.interactionTarget == ApplicationsInteractionTarget.LIST &&
+            next.selectedComponentKey != null
+        updateSurface(surface, current.copy(
+            applications = if (verticalMove) {
+                next.copy(navigationRequest = ApplicationsNavigationRequest.CenterSelection())
+            } else {
+                next
+            }
+        ))
     }
 
     private fun unwindApplications(surface: LauncherSurface): Boolean {

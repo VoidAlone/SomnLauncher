@@ -842,7 +842,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun logicalFocusPagingUsesIndependentSurfaceViewportCapacities() {
+    fun logicalFocusJumpUsesIndependentSurfaceViewportCapacities() {
         val state = activeSecondaryState()
         val apps = List(12) { testApp("App$it") }
         state.showApps(apps)
@@ -865,17 +865,17 @@ class LauncherStateTest {
         )
 
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
         assertEquals(apps[0].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
 
         assertTrue(state.activate(LauncherSurface.SECONDARY))
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
-        assertEquals(apps[5].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
+        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[7].componentKey, state.selectedApp(LauncherSurface.SECONDARY)?.componentKey)
     }
 
     @Test
-    fun validIdlePublicationSurvivesSameOwnerActivationAndDrivesPaging() {
+    fun validIdlePublicationSurvivesSameOwnerActivationAndIsConsumedByJump() {
         val state = LauncherState()
         val apps = List(6) { testApp("App$it") }
         state.showApps(apps)
@@ -892,15 +892,27 @@ class LauncherStateTest {
         registry.activate(LauncherSurface.PRIMARY, owner)
 
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(apps[4].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(null, registry.current(LauncherSurface.PRIMARY, identity))
+        val request = state.applicationsState(LauncherSurface.PRIMARY).navigationRequest
 
-        registry.invalidate(LauncherSurface.PRIMARY, owner, generation)
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
-        assertEquals(apps[3].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
+        assertEquals(request, state.applicationsState(LauncherSurface.PRIMARY).navigationRequest)
+
+        registry.publish(
+            LauncherSurface.PRIMARY,
+            owner,
+            viewport.copy(visibleRows = viewport.visibleRows.map { row ->
+                row.copy(componentKey = identity.componentKeys[row.index + 3], index = row.index + 3)
+            }),
+            generation
+        )
+        navigateFromLogicalFocus(state, LauncherCommand.LEFT, registry)
+        assertEquals(apps[1].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
     }
 
     @Test
-    fun applicationsPagingHasNoFallbackAndSearchOrNoResultsAreNoOps() {
+    fun applicationsJumpHasNoFallbackAndSearchOrNoResultsAreNoOps() {
         val state = LauncherState()
         val apps = listOf(testApp("Alpha"), testApp("Beta"), testApp("Gamma"))
         state.showApps(apps)
@@ -926,7 +938,7 @@ class LauncherStateTest {
     }
 
     @Test
-    fun applicationsPagingResolvesFilteredTargetByStableIdentity() {
+    fun applicationsJumpResolvesFilteredTargetByStableIdentity() {
         val state = LauncherState()
         val apps = listOf(
             testApp("Alpha"),
@@ -943,7 +955,7 @@ class LauncherStateTest {
         state.navigate(
             LauncherCommand.RIGHT,
             LauncherSurface.PRIMARY,
-            stateViewport(identity, fullyVisibleRows = 2)
+            stateViewport(identity, fullyVisibleRows = 1)
         )
 
         assertEquals(apps[2].componentKey, state.selectedApp(LauncherSurface.PRIMARY)?.componentKey)
