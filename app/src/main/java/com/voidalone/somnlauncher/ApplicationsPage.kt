@@ -244,6 +244,7 @@ private fun AppsCollectionStrip(
     applications: ApplicationsState
 ) {
     val folders = state.appFolders
+    val plainLabels = state.launcherThemes[surface] == LauncherTheme.SOFT
     val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
     val selectedIndex = folders.indexOfFirst { it.name == activeFolder } + 1
     val stripState = rememberLazyListState()
@@ -271,13 +272,13 @@ private fun AppsCollectionStrip(
     ) {
         item(key = 1) {
             AppsCollectionItem(
-                "All Apps", activeFolder == null, chip = true,
+                "All Apps", activeFolder == null, chip = true, plainLabel = plainLabels,
                 onSelect = { state.touchChooseAppCollection(surface, null) }
             )
         }
         items(folders, key = AppFolder::name) { folder ->
             AppsCollectionItem(
-                folder.name, activeFolder == folder.name, chip = true,
+                folder.name, activeFolder == folder.name, chip = true, plainLabel = plainLabels,
                 onSelect = { state.touchChooseAppCollection(surface, folder.name) },
                 onOptions = { state.touchOpenAppFolderActions(surface, folder.name) }
             )
@@ -290,6 +291,7 @@ private fun AppsCollectionItem(
     label: String,
     selected: Boolean,
     chip: Boolean = false,
+    plainLabel: Boolean = false,
     onSelect: () -> Unit,
     onOptions: (() -> Unit)? = null
 ) {
@@ -301,27 +303,31 @@ private fun AppsCollectionItem(
     } else {
         Modifier.fillMaxWidth().heightIn(min = SomnDensityTokens.ChromeTouchTarget)
     }
+    val chrome = if (plainLabel) Modifier else Modifier
+        .background(
+            when {
+                selected -> colors.selection
+                chip -> colors.raisedPanel
+                else -> Color.Transparent
+            },
+            appearance.itemShape
+        )
+        .border(
+            if (selected || chip) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
+            when {
+                selected -> colors.focusBorder
+                chip -> colors.border
+                else -> Color.Transparent
+            },
+            appearance.itemShape
+        )
     Box(
         size
-            .background(
-                when {
-                    selected -> colors.selection
-                    chip -> colors.raisedPanel
-                    else -> Color.Transparent
-                },
-                appearance.itemShape
-            )
-            .border(
-                if (selected || chip) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                when {
-                    selected -> colors.focusBorder
-                    chip -> colors.border
-                    else -> Color.Transparent
-                },
-                appearance.itemShape
-            )
+            .then(chrome)
             .semantics { this.selected = selected }
             .combinedClickable(
+                interactionSource = null,
+                indication = somnItemIndication(),
                 role = Role.Tab,
                 onLongClickLabel = if (onOptions != null) "Folder options" else null,
                 onLongClick = onOptions,
@@ -336,12 +342,25 @@ private fun AppsCollectionItem(
     ) {
         Text(
             label,
-            color = if (selected) colors.accent else colors.listText,
+            color = when {
+                selected -> colors.accent
+                plainLabel -> colors.mutedText
+                else -> colors.listText
+            },
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             maxLines = if (chip) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
+        if (plainLabel && selected) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = SomnSpacing.ActionVertical)
+                    .size(width = 20.dp, height = 2.dp)
+                    .background(colors.accent, appearance.itemShape)
+            )
+        }
     }
 }
 

@@ -150,6 +150,7 @@ private fun SpatialNavigator(
     val colors = appearance.colors
     val tabShape = appearance.navigatorTabShape
     val soft = appearance.softNavigator
+    val tabIndication = somnItemIndication()
     Row(
         Modifier
             .fillMaxWidth()
@@ -184,7 +185,9 @@ private fun SpatialNavigator(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-                    .clickable { onSpaceChange(tab) }
+                    .clickable(interactionSource = null, indication = tabIndication) {
+                        onSpaceChange(tab)
+                    }
                     .then(if (soft) Modifier.semantics { selected = isSelected } else Modifier)
                     .padding(
                         horizontal = SomnSpacing.Small,

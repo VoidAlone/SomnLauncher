@@ -391,3 +391,9 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - With a collection rail or bottom strip visible, touch and hold or right-click a named folder for its Rename/Delete menu without switching collections or clearing Search. Tap or left-click still switches collections; All Apps has no edit menu. Back from that menu or a successful edit returns to Apps without opening the picker.
 - Edits use the existing DataStore folder list without a migration. Rename keeps ordering and membership and updates both displays’ active or search-return folder. Delete only removes the folder; affected displays fall back to All Apps, and a running global search keeps its query.
 - Debug build and unit tests passed, including rename validation, state preservation, deletion and stale confirmation, keyboard access, and direct menu navigation. Thor feedback confirmed the edit flow and direct folder context gesture.
+
+## Soft folder strip polish
+
+- Soft’s bottom folder strip uses unboxed labels, with accent text and a short underline for the active collection. It keeps its existing footprint, 48 dp targets, centering, overflow reveal, and folder gestures. Terminal, the side rail, drawer surfaces, and settings are unchanged; icons are deferred.
+- Patch reviewed statically; build and device verification are deferred to the parent session.
+- Soft nav tabs, folder rail/strip items, and app grid/list items now use press-only ripples so Compose's native focus/hover tint doesn't compete with Somn's selection. Terminal keeps its default indication. Hardware confirmation is pending.

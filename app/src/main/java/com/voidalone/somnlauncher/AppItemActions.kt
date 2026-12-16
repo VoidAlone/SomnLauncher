@@ -28,6 +28,8 @@ internal fun Modifier.appItemActions(
         // The lazy scroller cancels combinedClickable when a touch becomes a drag.
         // If it is already flinging, it consumes the initial down before the item sees it.
         .combinedClickable(
+            interactionSource = null,
+            indication = somnItemIndication(),
             role = Role.Button,
             onClickLabel = "Open",
             onLongClickLabel = "Options",
