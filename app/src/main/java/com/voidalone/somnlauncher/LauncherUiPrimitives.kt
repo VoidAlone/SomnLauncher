@@ -24,6 +24,8 @@ internal fun SelectableAction(
     detail: String,
     onSelectAndActivate: (Int) -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     val active = index == selected
     Row(
         Modifier
@@ -31,27 +33,28 @@ internal fun SelectableAction(
             .padding(top = SomnSpacing.Tight)
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (active) SomnSelectionTokens.Border else SomnColors.Border
+                if (active) colors.focusBorder else colors.border,
+                appearance.itemShape
             )
-            .background(if (active) SomnSelectionTokens.Background else Color.Transparent)
+            .background(if (active) colors.selection else Color.Transparent, appearance.itemShape)
             .clickable { onSelectAndActivate(index) }
             .padding(SomnSpacing.Comfortable)
     ) {
         Text(
             if (active) "▶ " else "  ",
-            color = SomnSelectionTokens.Indicator
+            color = colors.accent
         )
         Column {
             Text(
                 title,
-                color = SomnColors.PrimaryText,
+                color = colors.primaryText,
                 fontFamily = SomnTypographyRoles.ActionTitle.fontFamily,
                 fontWeight = SomnTypographyRoles.ActionTitle.fontWeight,
                 fontSize = SomnTypographyRoles.ActionTitle.fontSize
             )
             Text(
                 detail,
-                color = SomnColors.MutedText,
+                color = colors.mutedText,
                 fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
                 fontSize = SomnTypographyRoles.CommandHint.fontSize
             )
@@ -61,17 +64,18 @@ internal fun SelectableAction(
 
 @Composable
 internal fun InfoLine(label: String, value: String) {
+    val colors = LocalSomnAppearance.current.colors
     Row(Modifier.fillMaxWidth().padding(vertical = SomnSpacing.HairlineInset)) {
         Text(
             label,
-            color = SomnColors.MutedText,
+            color = colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize
         )
         Spacer(Modifier.weight(1f))
         Text(
             value,
-            color = SomnColors.PrimaryText,
+            color = colors.primaryText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             fontSize = SomnTypographyRoles.Metadata.fontSize
@@ -107,13 +111,16 @@ internal fun ActionLine(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Row(
         Modifier
             .fillMaxWidth()
             .padding(top = SomnSpacing.Tight)
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (enabled) SomnColors.EnabledActionBorder else SomnColors.DisabledActionBorder
+                if (enabled) colors.enabledActionBorder else colors.disabledActionBorder,
+                appearance.itemShape
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = SomnSpacing.Standard, vertical = SomnSpacing.ActionVertical),
@@ -121,14 +128,14 @@ internal fun ActionLine(
     ) {
         Text(
             label,
-            color = if (enabled) SomnColors.PrimaryText else SomnColors.MutedText,
+            color = if (enabled) colors.primaryText else colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize
         )
         Spacer(Modifier.weight(1f))
         Text(
             binding,
-            color = if (enabled) SomnColors.Attention else SomnColors.MutedText,
+            color = if (enabled) colors.attention else colors.mutedText,
             fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
             fontSize = SomnTypographyRoles.CommandHint.fontSize
         )

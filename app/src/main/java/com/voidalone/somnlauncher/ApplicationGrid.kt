@@ -172,13 +172,16 @@ private fun ApplicationTile(
     selected: Boolean,
     onAction: (AppItemAction) -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) SomnSelectionTokens.Background else SomnColors.RaisedPanel)
+            .background(if (selected) colors.selection else colors.raisedPanel, appearance.itemShape)
             .border(
                 if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                if (selected) SomnSelectionTokens.Border else Color.Transparent
+                if (selected) colors.focusBorder else Color.Transparent,
+                appearance.itemShape
             )
             .appItemActions(selected, onAction)
             .padding(SomnSpacing.Standard),
@@ -189,7 +192,7 @@ private fun ApplicationTile(
         Text(
             app.label,
             modifier = Modifier.fillMaxWidth(),
-            color = if (selected) SomnColors.PrimaryText else SomnColors.ListText,
+            color = if (selected) colors.primaryText else colors.listText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,

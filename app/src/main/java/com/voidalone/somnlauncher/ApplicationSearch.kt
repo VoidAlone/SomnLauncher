@@ -66,17 +66,20 @@ internal fun ApplicationSearch(
         onDispose { onTextInputActiveChanged(false) }
     }
 
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
             .background(
-                if (searchTargeted) SomnSelectionTokens.Background
-                else SomnColors.RaisedPanel
+                if (searchTargeted) colors.selection else colors.raisedPanel,
+                appearance.itemShape
             )
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (searchTargeted) SomnSelectionTokens.Border else SomnColors.Border
+                if (searchTargeted) colors.focusBorder else colors.border,
+                appearance.itemShape
             )
             .pointerInput(onSearchTouch) {
                 awaitPointerEventScope {
@@ -96,7 +99,7 @@ internal fun ApplicationSearch(
     ) {
         Text(
             if (searchTargeted) "▶ SEARCH" else "  SEARCH",
-            color = if (searchTargeted) SomnColors.Accent else SomnColors.MutedText,
+            color = if (searchTargeted) colors.accent else colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             fontWeight = if (searchTargeted) FontWeight.Bold else FontWeight.Normal
@@ -114,17 +117,17 @@ internal fun ApplicationSearch(
                     onTextInputActiveChanged(focusState.isFocused)
                 },
             textStyle = TextStyle(
-                color = SomnColors.PrimaryText,
+                color = colors.primaryText,
                 fontFamily = SomnTypographyRoles.MonospaceBody.fontFamily
             ),
             singleLine = true,
-            cursorBrush = SolidColor(SomnColors.Accent),
+            cursorBrush = SolidColor(colors.accent),
             decorationBox = { innerTextField ->
                 Box {
                     if (applications.query.isEmpty()) {
                         Text(
                             "LABEL OR PACKAGE",
-                            color = SomnColors.MutedText,
+                            color = colors.mutedText,
                             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                             fontSize = SomnTypographyRoles.Metadata.fontSize
                         )
@@ -135,7 +138,7 @@ internal fun ApplicationSearch(
         )
         Text(
             if (applications.query.isEmpty()) "$totalCount" else "$resultCount/$totalCount",
-            color = SomnColors.MutedText,
+            color = colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize
         )

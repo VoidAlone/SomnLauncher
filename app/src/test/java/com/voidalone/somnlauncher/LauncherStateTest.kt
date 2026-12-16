@@ -952,13 +952,13 @@ class LauncherStateTest {
         val release = LauncherState(diagnosticsAvailable = false)
         release.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         release.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(10, release.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(11, release.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, release.selection(LauncherSurface.PRIMARY))
 
         val debug = LauncherState(diagnosticsAvailable = true)
         debug.setSpace(LauncherSurface.PRIMARY, SpaceId.SETTINGS)
         debug.select(LauncherSurface.PRIMARY, 1)
-        assertEquals(11, debug.settingsActions(LauncherSurface.PRIMARY).size)
+        assertEquals(12, debug.settingsActions(LauncherSurface.PRIMARY).size)
         assertEquals(1, debug.selection(LauncherSurface.PRIMARY))
     }
 

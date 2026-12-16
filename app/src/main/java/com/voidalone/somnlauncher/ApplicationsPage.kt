@@ -37,7 +37,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -192,13 +194,16 @@ private fun AppsCollectionRail(
     surface: LauncherSurface,
     applications: ApplicationsState
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
     LazyColumn(
         Modifier
             .width(88.dp)
             .fillMaxHeight()
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnColors.RaisedPanel)
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(colors.raisedPanel, appearance.panelShape)
+            .then(if (appearance.panelShape != RectangleShape) Modifier.clip(appearance.panelShape) else Modifier)
             .selectableGroup()
     ) {
         item {
@@ -216,14 +221,17 @@ private fun AppsCollectionRail(
 
 @Composable
 private fun AppsCollectionRailItem(label: String, selected: Boolean, onSelect: () -> Unit) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Box(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-            .background(if (selected) SomnSelectionTokens.Background else Color.Transparent)
+            .background(if (selected) colors.selection else Color.Transparent, appearance.itemShape)
             .border(
                 if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                if (selected) SomnSelectionTokens.Border else Color.Transparent
+                if (selected) colors.focusBorder else Color.Transparent,
+                appearance.itemShape
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onSelect)
             .padding(SomnSpacing.Compact),
@@ -231,7 +239,7 @@ private fun AppsCollectionRailItem(label: String, selected: Boolean, onSelect: (
     ) {
         Text(
             label,
-            color = if (selected) SomnColors.Accent else SomnColors.ListText,
+            color = if (selected) colors.accent else colors.listText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             maxLines = 2,
@@ -511,7 +519,15 @@ private fun ApplicationsResultsFrame(
     menuOpen: Boolean,
     results: @Composable () -> Unit
 ) {
-    Column(modifier.border(SomnBorderTokens.StandardWidth, SomnColors.Border)) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    val backdropRendered = LocalSomnBackdropRendered.current
+    val frame = appearance.resultsWallpaperAlpha?.let { alpha ->
+        modifier
+            .clip(appearance.panelShape)
+            .background(appearance.panel(backdropRendered, alpha))
+    } ?: modifier
+    Column(frame.border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)) {
         val collectionLabel = when {
             applications.folderSearch != null -> "All Apps (search)"
             else -> applications.folderName ?: "All Apps"
@@ -531,7 +547,7 @@ private fun ApplicationsResultsFrame(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
-                .background(SomnColors.RaisedPanel)
+                .background(colors.raisedPanel)
                 .clickable { state.browseAppFolders(surface) }
                 .padding(
                     horizontal = SomnSpacing.Panel,
@@ -546,7 +562,7 @@ private fun ApplicationsResultsFrame(
             Text(
                 "Folders: $collectionLabel",
                 modifier = Modifier.weight(1f),
-                color = SomnColors.Accent,
+                color = colors.accent,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                 fontSize = SomnTypographyRoles.Metadata.fontSize,
                 maxLines = 1,
@@ -555,27 +571,27 @@ private fun ApplicationsResultsFrame(
             Spacer(Modifier.width(SomnSpacing.Compact))
             Text(
                 "START",
-                color = SomnColors.MutedText,
+                color = colors.mutedText,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                 fontSize = SomnTypographyRoles.Metadata.fontSize
             )
         }
         when {
             state.loading && state.apps.isEmpty() ->
-                MessagePanel("SCANNING CURRENT USER…", SomnColors.Attention)
+                MessagePanel("SCANNING CURRENT USER…", colors.attention)
             state.error != null && state.apps.isEmpty() ->
                 MessagePanel(
                     "ERROR // ${state.error} • TOUCH / A TO RETRY",
-                    SomnColors.Error,
+                    colors.error,
                     onRetryDiscovery
                 )
             resultCount == 0 && applications.folderName != null &&
                 applications.folderSearch == null ->
-                MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", SomnColors.MutedText)
+                MessagePanel("NO AVAILABLE APPS IN THIS FOLDER", colors.mutedText)
             state.apps.isEmpty() ->
-                MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", SomnColors.MutedText)
+                MessagePanel("NO LAUNCHABLE APPLICATIONS FOUND", colors.mutedText)
             resultCount == 0 ->
-                MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", SomnColors.MutedText)
+                MessagePanel("NO APPLICATIONS MATCH THIS SEARCH", colors.mutedText)
             else -> results()
         }
     }
@@ -694,14 +710,17 @@ private fun ApplicationRow(
     compactDisambiguator: String?,
     onAppItemAction: (LauncherApp, AppItemAction) -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SomnApplicationRowTokens.minimumHeight(compact))
-            .background(if (isSelected) SomnSelectionTokens.Background else Color.Transparent)
+            .background(if (isSelected) colors.selection else Color.Transparent, appearance.itemShape)
             .border(
                 if (isSelected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
-                if (isSelected) SomnSelectionTokens.Border else Color.Transparent
+                if (isSelected) colors.focusBorder else Color.Transparent,
+                appearance.itemShape
             )
             .appItemActions(isSelected) { onAppItemAction(app, it) }
             .padding(
@@ -716,13 +735,13 @@ private fun ApplicationRow(
     ) {
         Text(
             if (isSelected) "▶" else " ",
-            color = SomnSelectionTokens.Indicator,
+            color = colors.accent,
             fontFamily = SomnTypographyRoles.MonospaceBody.fontFamily
         )
         Text(
             (catalogIndex + 1).toString().padStart(3, '0'),
             Modifier.padding(horizontal = SomnSpacing.Standard),
-            color = if (isSelected) SomnSelectionTokens.SelectedIndex else SomnColors.MutedText,
+            color = if (isSelected) colors.attention else colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize
         )
@@ -736,7 +755,7 @@ private fun ApplicationRow(
             Text(
                 if (compactDisambiguator == null) app.label
                 else "${app.label} · $compactDisambiguator",
-                color = if (isSelected) SomnColors.PrimaryText else SomnColors.ListText,
+                color = if (isSelected) colors.primaryText else colors.listText,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -744,7 +763,7 @@ private fun ApplicationRow(
             if (!compact) {
                 Text(
                     app.component.flattenToShortString(),
-                    color = SomnColors.MutedText,
+                    color = colors.mutedText,
                     fontFamily = SomnTypographyRoles.TinyMetadata.fontFamily,
                     fontSize = SomnTypographyRoles.TinyMetadata.fontSize,
                     maxLines = 1,
@@ -786,11 +805,12 @@ private fun ApplicationIconRequest(
     }
     val renderedBitmap = bitmap
     if (renderedBitmap == null) {
+        val appearance = LocalSomnAppearance.current
         Box(
             Modifier
                 .size(iconSize)
-                .background(SomnColors.RaisedPanel)
-                .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+                .background(appearance.colors.raisedPanel, appearance.itemShape)
+                .border(SomnBorderTokens.StandardWidth, appearance.colors.border, appearance.itemShape)
         )
     } else {
         Image(
@@ -811,30 +831,33 @@ private fun SelectionPane(
     onOptions: () -> Unit,
     onToggleFocus: () -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    val panel = appearance.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f)
     val app = state.selectedApp(surface)
     Column(
         modifier
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnBackdropTokens.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f))
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(panel, appearance.panelShape)
             .padding(SomnSpacing.Panel)
     ) {
         Text(
             "SELECTION",
-            color = SomnColors.Accent,
+            color = colors.accent,
             fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
             fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
         )
         Spacer(Modifier.height(SomnSpacing.Compact))
         Text(
             app?.label ?: "Nothing selected",
-            color = SomnColors.PrimaryText,
+            color = colors.primaryText,
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             app?.component?.flattenToShortString() ?: "—",
-            color = SomnColors.MutedText,
+            color = colors.mutedText,
             fontFamily = SomnTypographyRoles.SmallMetadata.fontFamily,
             fontSize = SomnTypographyRoles.SmallMetadata.fontSize,
             maxLines = 2,
@@ -854,26 +877,29 @@ private fun CompactSelectionBar(
     onActivate: () -> Unit,
     onOptions: () -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    val panel = appearance.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f)
     val app = state.selectedApp(surface)
     Row(
         Modifier
             .fillMaxWidth()
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnBackdropTokens.panel(LocalSomnBackdropRendered.current, configuredAlpha = 0.94f))
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(panel, appearance.panelShape)
             .padding(SomnSpacing.Standard),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 app?.label ?: "Nothing selected",
-                color = SomnColors.PrimaryText,
+                color = colors.primaryText,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 app?.component?.flattenToShortString() ?: "—",
-                color = SomnColors.MutedText,
+                color = colors.mutedText,
                 fontFamily = SomnTypographyRoles.TinyMetadata.fontFamily,
                 fontSize = SomnTypographyRoles.TinyMetadata.fontSize,
                 maxLines = 1,
@@ -888,15 +914,17 @@ private fun CompactSelectionBar(
 
 @Composable
 private fun CompactSelectionAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Box(
         Modifier
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Accent)
+            .border(SomnBorderTokens.StandardWidth, colors.compactActionBorder, appearance.itemShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = SomnSpacing.Spacious, vertical = SomnSpacing.Comfortable)
     ) {
         Text(
             label,
-            color = if (enabled) SomnColors.Accent else SomnColors.MutedText,
+            color = if (enabled) colors.accent else colors.mutedText,
             fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
             fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
         )

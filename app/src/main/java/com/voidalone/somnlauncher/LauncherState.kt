@@ -121,6 +121,7 @@ fun normalizeSpaceConfiguration(input: SpaceConfigurationInput): SpaceConfigurat
 
 enum class SomnSettingsAction {
     OPEN_APPLICATIONS,
+    CYCLE_APPEARANCE,
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
     CHOOSE_BACKDROP,
@@ -138,8 +139,9 @@ internal fun orderedSettingsActions(
     applicationsEnabled: Boolean = true
 ): List<SomnSettingsAction> =
     buildList {
+        if (applicationsEnabled) add(SomnSettingsAction.OPEN_APPLICATIONS)
+        add(SomnSettingsAction.CYCLE_APPEARANCE)
         if (applicationsEnabled) {
-            add(SomnSettingsAction.OPEN_APPLICATIONS)
             add(SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT)
             add(SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL)
         }
@@ -230,6 +232,8 @@ class LauncherState(
     internal var appsDrawerLayouts by mutableStateOf(AppsDrawerLayouts())
         private set
     internal var appsSelectionPanels by mutableStateOf(AppsSelectionPanels())
+        private set
+    internal var launcherThemes by mutableStateOf(LauncherThemes())
         private set
     internal var appContextMenu by mutableStateOf<AppContextMenu?>(null)
         private set
@@ -336,6 +340,10 @@ class LauncherState(
 
     internal fun updateAppsSelectionPanels(panels: AppsSelectionPanels) {
         appsSelectionPanels = panels
+    }
+
+    internal fun updateLauncherThemes(themes: LauncherThemes) {
+        launcherThemes = themes
     }
 
     internal fun updateAppFolders(folders: List<AppFolder>) {

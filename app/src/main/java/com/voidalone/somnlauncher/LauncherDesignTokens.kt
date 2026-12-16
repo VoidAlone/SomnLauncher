@@ -1,52 +1,111 @@
 package com.voidalone.somnlauncher
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal object SomnColors {
-    val Canvas = Color(0xFF091113)
-    val Panel = Color(0xFF111C20)
-    val RaisedPanel = Color(0xFF17262B)
-    val Accent = Color(0xFF72F1C8)
-    val Attention = Color(0xFFFFD166)
-    val MutedText = Color(0xFF91A5AA)
-    val Border = Color(0xFF34474D)
-    val Selection = Color(0xFF183A34)
-    val PrimaryText = Color.White
-    val ListText = Color(0xFFD6E0E2)
-    val Error = Color(0xFFFF7B7B)
-    val EnabledActionBorder = Color(0xFF466069)
-    val DisabledActionBorder = Color(0xFF26353A)
+internal data class SomnPalette(
+    val canvas: Color,
+    val panel: Color,
+    val raisedPanel: Color,
+    val accent: Color,
+    val attention: Color,
+    val mutedText: Color,
+    val border: Color,
+    val selection: Color,
+    val primaryText: Color,
+    val listText: Color,
+    val error: Color,
+    val enabledActionBorder: Color,
+    val disabledActionBorder: Color,
+    val compactActionBorder: Color = accent
+) {
+    val focusBorder: Color get() = accent
 }
 
-internal object SomnBackdropTokens {
-    val OpaqueFallback = SomnColors.Canvas
-    private val AmbientScrim = SomnColors.Canvas.copy(alpha = 0.32f)
-    private val ApplicationsScrim = SomnColors.Canvas.copy(alpha = 0.72f)
-    private val SettingsScrim = SomnColors.Canvas.copy(alpha = 0.90f)
-
+internal class SomnAppearance(
+    val colors: SomnPalette,
+    val shellInset: Dp,
+    val panelShape: Shape = RectangleShape,
+    val itemShape: Shape = RectangleShape,
+    val navigatorTabShape: Shape = RoundedCornerShape(8.dp),
+    val outlineNavigator: Boolean = false,
+    val focusIndicatorAlpha: Float = 0.45f,
+    val resultsWallpaperAlpha: Float? = null,
+    private val homeScrimAlpha: Float = 0.32f,
+    private val appsScrimAlpha: Float = 0.72f
+) {
     fun scrim(space: SpaceId): Color = when (space) {
-        SpaceId.AMBIENT -> AmbientScrim
-        SpaceId.APPLICATIONS -> ApplicationsScrim
-        SpaceId.SETTINGS -> SettingsScrim
+        SpaceId.AMBIENT -> colors.canvas.copy(alpha = homeScrimAlpha)
+        SpaceId.APPLICATIONS -> colors.canvas.copy(alpha = appsScrimAlpha)
+        SpaceId.SETTINGS -> colors.canvas.copy(alpha = 0.90f)
     }
 
     fun panel(backdropRendered: Boolean, configuredAlpha: Float): Color =
-        if (backdropRendered) SomnColors.Panel.copy(alpha = configuredAlpha) else SomnColors.Panel
+        if (backdropRendered) colors.panel.copy(alpha = configuredAlpha) else colors.panel
 }
 
-internal object SomnSelectionTokens {
-    val Background = SomnColors.Selection
-    val Border = SomnColors.Accent
-    val Indicator = SomnColors.Accent
-    val SelectedIndex = SomnColors.Attention
-    val FocusedStatus = SomnColors.Attention
-    val ReadyStatus = SomnColors.MutedText
+private val TerminalAppearance = SomnAppearance(
+    colors = SomnPalette(
+        canvas = Color(0xFF091113),
+        panel = Color(0xFF111C20),
+        raisedPanel = Color(0xFF17262B),
+        accent = Color(0xFF72F1C8),
+        attention = Color(0xFFFFD166),
+        mutedText = Color(0xFF91A5AA),
+        border = Color(0xFF34474D),
+        selection = Color(0xFF183A34),
+        primaryText = Color.White,
+        listText = Color(0xFFD6E0E2),
+        error = Color(0xFFFF7B7B),
+        enabledActionBorder = Color(0xFF466069),
+        disabledActionBorder = Color(0xFF26353A)
+    ),
+    shellInset = 12.dp
+)
+
+private val SoftAppearance = SomnAppearance(
+    colors = SomnPalette(
+        canvas = Color(0xFF11151D),
+        panel = Color(0xFF1B2230),
+        raisedPanel = Color(0xFF252E3D),
+        accent = Color(0xFFB8D4FF),
+        attention = Color(0xFFF3D8A7),
+        mutedText = Color(0xFFC2CDDB),
+        border = Color(0xFF3A4657),
+        selection = Color(0xFF364968),
+        primaryText = Color(0xFFF4F7FC),
+        listText = Color(0xFFE0E7F2),
+        error = Color(0xFFFFA8AD),
+        enabledActionBorder = Color(0xFF53657E),
+        disabledActionBorder = Color(0xFF333F50),
+        compactActionBorder = Color(0xFF53657E)
+    ),
+    shellInset = 4.dp,
+    panelShape = RoundedCornerShape(12.dp),
+    itemShape = RoundedCornerShape(7.dp),
+    navigatorTabShape = RoundedCornerShape(9.dp),
+    outlineNavigator = true,
+    focusIndicatorAlpha = 1f,
+    resultsWallpaperAlpha = 0.70f,
+    homeScrimAlpha = 0.74f,
+    appsScrimAlpha = 0.62f
+)
+
+internal fun LauncherTheme.appearance(): SomnAppearance = when (this) {
+    LauncherTheme.TERMINAL -> TerminalAppearance
+    LauncherTheme.SOFT -> SoftAppearance
 }
+
+internal val LocalSomnAppearance = staticCompositionLocalOf { TerminalAppearance }
 
 internal object SomnSpacing {
     val HairlineInset = 2.dp

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,30 +47,33 @@ internal fun LauncherShell(
 ) {
     val space = state.space(surface)
     val active = state.logicalFocus == surface
-    SomnBackdrop(state.backdropSettings, space, allowSystemWallpaper) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(SomnSpacing.Screen)
-        ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                content()
-                TransientStatus(
-                    status = state.status,
-                    revision = state.statusRevision,
-                    expiresAtNanos = state.statusExpiresAtNanos,
-                    surfaceIsActive = active,
-                    modifier = Modifier.align(Alignment.TopEnd)
+    val appearance = state.launcherThemes[surface].appearance()
+    CompositionLocalProvider(LocalSomnAppearance provides appearance) {
+        SomnBackdrop(state.backdropSettings, space, allowSystemWallpaper) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(appearance.shellInset)
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    content()
+                    TransientStatus(
+                        status = state.status,
+                        revision = state.statusRevision,
+                        expiresAtNanos = state.statusExpiresAtNanos,
+                        surfaceIsActive = active,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
+                SpatialNavigator(
+                    space = space,
+                    order = state.spaceConfiguration(surface).order,
+                    active = active,
+                    onSpaceChange = onSpaceChange
                 )
             }
-            SpatialNavigator(
-                space = space,
-                order = state.spaceConfiguration(surface).order,
-                active = active,
-                onSpaceChange = onSpaceChange
-            )
+            overlay()
         }
-        overlay()
     }
 }
 
@@ -81,6 +85,8 @@ private fun TransientStatus(
     surfaceIsActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     var visible by remember(revision, expiresAtNanos) {
         mutableStateOf(status.isNotBlank() && remainingStatusMillis(expiresAtNanos) > 0L)
     }
@@ -100,8 +106,8 @@ private fun TransientStatus(
         Text(
             status,
             modifier = Modifier
-                .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-                .background(SomnColors.RaisedPanel)
+                .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+                .background(colors.raisedPanel, appearance.panelShape)
                 .pointerInput(revision) {
                     awaitPointerEventScope {
                         while (true) {
@@ -110,7 +116,7 @@ private fun TransientStatus(
                     }
                 }
                 .padding(horizontal = SomnSpacing.Panel, vertical = SomnSpacing.Compact),
-            color = SomnColors.PrimaryText,
+            color = colors.primaryText,
             fontFamily = SomnTypographyRoles.Status.fontFamily,
             fontSize = SomnTypographyRoles.Status.fontSize,
             maxLines = 2,
@@ -126,11 +132,16 @@ private fun SpatialNavigator(
     active: Boolean,
     onSpaceChange: (SpaceId) -> Unit
 ) {
-    val pillShape = RoundedCornerShape(SomnSpacing.Comfortable)
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    val pillShape = appearance.navigatorTabShape
     Row(
         Modifier
             .fillMaxWidth()
-            .background(SomnColors.RaisedPanel)
+            .background(colors.raisedPanel, appearance.panelShape)
+            .then(if (appearance.outlineNavigator) {
+                Modifier.border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            } else Modifier)
             .padding(horizontal = SomnSpacing.Small),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -154,14 +165,21 @@ private fun SpatialNavigator(
                     )
                     .clip(pillShape)
                     .background(
-                        if (selected) SomnSelectionTokens.Background else SomnColors.Panel
-                    ),
+                        if (selected) colors.selection else colors.panel
+                    )
+                    .then(if (appearance.outlineNavigator && selected) {
+                        Modifier.border(
+                            SomnBorderTokens.StandardWidth,
+                            if (active) colors.focusBorder else colors.enabledActionBorder,
+                            pillShape
+                        )
+                    } else Modifier),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     navigatorLabel(tab),
                     modifier = Modifier.padding(horizontal = SomnSpacing.Compact),
-                    color = if (selected) SomnColors.PrimaryText else SomnColors.MutedText,
+                    color = if (selected) colors.primaryText else colors.mutedText,
                     fontFamily = SomnTypographyRoles.Navigation.fontFamily,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     fontSize = SomnTypographyRoles.Navigation.fontSize,
@@ -179,17 +197,20 @@ private fun FocusIndicator(
     active: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     val indicatorShape = RoundedCornerShape(SomnSpacing.Comfortable)
     Box(
         modifier = modifier
             .clip(indicatorShape)
             .background(
-                if (active) SomnColors.Accent.copy(alpha = 0.16f)
+                if (active) colors.accent.copy(alpha = 0.16f)
                 else Color.Transparent
             )
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (active) SomnColors.Accent.copy(alpha = 0.45f) else SomnColors.Border,
+                if (active) colors.focusBorder.copy(alpha = appearance.focusIndicatorAlpha)
+                else colors.border,
                 indicatorShape
             ),
         contentAlignment = Alignment.Center

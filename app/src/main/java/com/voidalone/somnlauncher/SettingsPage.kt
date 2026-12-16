@@ -86,16 +86,18 @@ private fun CompactSettingsStatusPanel(
     backdropRendered: Boolean,
     modifier: Modifier
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Row(
         modifier
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(appearance.panel(backdropRendered, configuredAlpha = 0.96f), appearance.panelShape)
             .padding(horizontal = SomnSpacing.Comfortable, vertical = SomnSpacing.Small),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             "STATE",
-            color = SomnColors.Accent,
+            color = colors.accent,
             fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
             fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
         )
@@ -105,7 +107,7 @@ private fun CompactSettingsStatusPanel(
                 "${if (state.backdropSettings.uri == null) "SOLID" else "IMAGE"} • " +
                 "FOCAL %.2f, %.2f".format(state.backdropSettings.focalX, state.backdropSettings.focalY),
             modifier = Modifier.weight(1f),
-            color = SomnColors.PrimaryText,
+            color = colors.primaryText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize,
             maxLines = 1,
@@ -121,15 +123,17 @@ private fun SettingsStatusPanel(
     backdropRendered: Boolean,
     modifier: Modifier
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Column(
         modifier
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(appearance.panel(backdropRendered, configuredAlpha = 0.96f), appearance.panelShape)
             .padding(SomnSpacing.Screen)
     ) {
         Text(
             "SHELL STATE",
-            color = SomnColors.Accent,
+            color = colors.accent,
             fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
             fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
         )
@@ -147,7 +151,7 @@ private fun SettingsStatusPanel(
         Spacer(Modifier.height(SomnSpacing.Panel))
         Text(
             "Backdrop URI and normalized focal point persist across launcher sessions. Display IDs and shell navigation remain runtime state.",
-            color = SomnColors.MutedText,
+            color = colors.mutedText,
             fontFamily = SomnTypographyRoles.Metadata.fontFamily,
             fontSize = SomnTypographyRoles.Metadata.fontSize
         )
@@ -165,15 +169,17 @@ private fun SettingsActionsPanel(
     listState: androidx.compose.foundation.lazy.LazyListState,
     onSelectAndActivate: (Int) -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
     Column(
         modifier
-            .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
-            .background(SomnBackdropTokens.panel(backdropRendered, configuredAlpha = 0.96f))
+            .border(SomnBorderTokens.StandardWidth, colors.border, appearance.panelShape)
+            .background(appearance.panel(backdropRendered, configuredAlpha = 0.96f), appearance.panelShape)
             .padding(SomnSpacing.Screen)
     ) {
         Text(
             "ACTIONS",
-            color = SomnColors.Accent,
+            color = colors.accent,
             fontFamily = SomnTypographyRoles.PanelTitle.fontFamily,
             fontWeight = SomnTypographyRoles.PanelTitle.fontWeight
         )
@@ -185,7 +191,7 @@ private fun SettingsActionsPanel(
             itemsIndexed(actions) { index, action ->
                 val (title, detail) = settingsActionCopy(
                     action, state.backdropSettings, state.appsDrawerLayouts[surface],
-                    state.appsSelectionPanels[surface]
+                    state.appsSelectionPanels[surface], state.launcherThemes[surface]
                 )
                 SelectableAction(
                     index,
@@ -203,9 +209,12 @@ private fun settingsActionCopy(
     action: SomnSettingsAction,
     settings: BackdropSettings,
     drawerLayout: AppsDrawerLayout,
-    selectionPanel: AppsSelectionPanel
+    selectionPanel: AppsSelectionPanel,
+    theme: LauncherTheme
 ): Pair<String, String> = when (action) {
     SomnSettingsAction.OPEN_APPLICATIONS -> "OPEN APPLICATIONS" to "Switch this surface"
+    SomnSettingsAction.CYCLE_APPEARANCE -> "APPEARANCE" to
+        "${theme.title} • Activate to switch this display"
     SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> "APPS DRAWER LAYOUT" to
         "${drawerLayout.title} • Activate to switch this surface"
     SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL -> "APPS SELECTION PANEL" to

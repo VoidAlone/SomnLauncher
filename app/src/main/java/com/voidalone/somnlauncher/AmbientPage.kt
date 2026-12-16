@@ -19,6 +19,7 @@ import java.util.Locale
 
 @Composable
 internal fun AmbientPage() {
+    val colors = LocalSomnAppearance.current.colors
     val clock by produceState(initialValue = formatTime()) {
         while (true) {
             value = formatTime()
@@ -34,7 +35,7 @@ internal fun AmbientPage() {
         Column {
             Text(
                 "SOMN",
-                color = SomnColors.MutedText,
+                color = colors.mutedText,
                 fontFamily = SomnTypographyRoles.Metadata.fontFamily,
                 fontWeight = SomnTypographyRoles.ShellTitle.fontWeight,
                 fontSize = SomnTypographyRoles.Metadata.fontSize
@@ -42,14 +43,14 @@ internal fun AmbientPage() {
             Spacer(Modifier.height(SomnSpacing.Small))
             Text(
                 clock,
-                color = SomnColors.PrimaryText,
+                color = colors.primaryText,
                 fontFamily = SomnTypographyRoles.Clock.fontFamily,
                 fontWeight = SomnTypographyRoles.Clock.fontWeight,
                 fontSize = SomnTypographyRoles.Clock.fontSize
             )
             Text(
                 SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()).format(Date()),
-                color = SomnColors.MutedText,
+                color = colors.mutedText,
                 fontFamily = SomnTypographyRoles.MonospaceBody.fontFamily
             )
         }

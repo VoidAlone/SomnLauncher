@@ -59,6 +59,7 @@ internal fun AppActionOverlay(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = LocalSomnAppearance.current.colors
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -76,15 +77,15 @@ internal fun AppActionOverlay(
                 .padding(SomnSpacing.Panel)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .background(SomnColors.RaisedPanel)
-                .border(SomnBorderTokens.StandardWidth, SomnColors.Border)
+                .background(colors.raisedPanel)
+                .border(SomnBorderTokens.StandardWidth, colors.border)
                 .semantics { paneTitle = pane }
                 .verticalScroll(rememberScrollState())
                 .padding(SomnSpacing.Panel)
         ) {
             Text(
                 title,
-                color = SomnColors.PrimaryText,
+                color = colors.primaryText,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -102,6 +103,7 @@ internal fun AppActionRow(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val colors = LocalSomnAppearance.current.colors
     val bringIntoView = remember { BringIntoViewRequester() }
     LaunchedEffect(active) {
         if (active) bringIntoView.bringIntoView()
@@ -111,17 +113,17 @@ internal fun AppActionRow(
             .fillMaxWidth()
             .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
             .bringIntoViewRequester(bringIntoView)
-            .background(if (active) SomnSelectionTokens.Background else Color.Transparent)
+            .background(if (active) colors.selection else Color.Transparent)
             .border(
                 SomnBorderTokens.StandardWidth,
-                if (active) SomnSelectionTokens.Border else SomnColors.Border
+                if (active) colors.focusBorder else colors.border
             )
             .semantics { selected = active }
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = SomnSpacing.Standard),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (active) "▶ " else "  ", color = SomnSelectionTokens.Indicator)
-        Text(label, color = if (enabled) SomnColors.PrimaryText else SomnColors.MutedText)
+        Text(if (active) "▶ " else "  ", color = colors.accent)
+        Text(label, color = if (enabled) colors.primaryText else colors.mutedText)
     }
 }

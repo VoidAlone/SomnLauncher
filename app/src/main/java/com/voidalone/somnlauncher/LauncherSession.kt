@@ -42,6 +42,7 @@ class LauncherSession(private val application: Application) {
     private val backdropPreferences = BackdropPreferencesRepository(application)
     private val folderPreferences = AppFolderPreferences(application)
     private val appsDrawerLayoutPreferences = AppsDrawerLayoutPreferences(application)
+    private val appearancePreferences = AppearancePreferences(application)
     private val appearanceUpdateMutex = Mutex()
     private val catalogRefreshReasons = linkedSetOf<String>()
     private var automaticRetryAvailable = true
@@ -139,6 +140,22 @@ class LauncherSession(private val application: Application) {
                     }
                 }
                 state.updateAppsSelectionPanels(panels)
+            }
+        }
+        processScope.launch {
+            appearancePreferences.themes.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=appearance_read_failed", error)
+                state.updateStatus("Couldn't load display appearance")
+            }.collectLatest { themes ->
+                for (surface in LauncherSurface.entries) {
+                    if (themes[surface].appearance().shellInset !=
+                        state.launcherThemes[surface].appearance().shellInset
+                    ) {
+                        applicationsViewportRegistry.invalidateSurface(surface)
+                    }
+                }
+                state.updateLauncherThemes(themes)
             }
         }
         Log.i(LAUNCHER_TAG, "event=catalog_observer_registered user=${Process.myUserHandle()}")
@@ -427,6 +444,14 @@ class LauncherSession(private val application: Application) {
     private fun activateSettingsAction(host: ComponentActivity, surface: LauncherSurface) {
         when (state.settingsActions(surface).getOrNull(state.selection(surface))) {
             SomnSettingsAction.OPEN_APPLICATIONS -> state.setSpace(surface, SpaceId.APPLICATIONS)
+            SomnSettingsAction.CYCLE_APPEARANCE -> processScope.launch {
+                try {
+                    appearancePreferences.cycleTheme(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=appearance_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save display appearance")
+                }
+            }
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT -> processScope.launch {
                 try {
                     appsDrawerLayoutPreferences.cycle(surface)

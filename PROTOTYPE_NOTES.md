@@ -332,3 +332,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The setting is saved per logical display in the existing DataStore, independently of the drawer preset and theme. It leaves Apps selection, collection, and query intact. Only the changed display's viewport is invalidated; geometry-dependent commands wait for fresh measurements.
 - Tap or primary-click a row/tile to open that exact app on the clicked surface. Touch-hold or right-click it for Options instead. Both layouts share Compose click/long-click accessibility actions and lazy-scroll gesture cancellation. A/Enter and Select still follow logical focus; Menu and Shift+F10 add Apps-only Options shortcuts when a native editor is not focused.
 - Debug build and unit tests passed, including panel cycling, exact per-surface app targeting, and shortcut scope. Thor feedback confirmed that tapping to stop a fling works without an accidental launch. Physical mouse testing is still open.
+
+## Shell appearance A/B
+
+- **Settings → Appearance** switches **Terminal** (the original 12 dp shell inset, palette, and shapes) and **Soft** (4 dp shell inset, rounded tonal surfaces, clearer focus). The existing DataStore saves the choice independently for each logical display; unknown or unset values fall back to Terminal.
+- Soft styles the navigator, Apps search/frame, list/grid selection, collection rail, and selection panels. Home and Settings use the same palette; app/folder overlays keep their structure. Soft uses stronger Home scrims and a translucent Apps results surface over wallpaper, not sampled or dynamic colors. Solid fallback and wallpaper sources still work as before.
+- Android insets, drawer/panel settings, and row/tile/touch-target sizing are unchanged. The extra room can cross existing responsive breakpoints; only the affected display's Apps viewport is invalidated.
+- Debug build and unit tests passed. Thor feedback confirmed that the smaller inset and rounded surfaces make the shell feel roomier.

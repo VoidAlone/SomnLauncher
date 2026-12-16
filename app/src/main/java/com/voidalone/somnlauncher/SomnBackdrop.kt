@@ -50,14 +50,15 @@ internal fun SomnBackdrop(
     allowSystemWallpaper: Boolean,
     content: @Composable () -> Unit
 ) {
+    val appearance = LocalSomnAppearance.current
     // A selected image owns the backdrop even while loading or if decoding fails.
     val showSystemWallpaper = allowSystemWallpaper && settings.uri == null
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(
-                if (showSystemWallpaper) SomnBackdropTokens.scrim(space)
-                else SomnBackdropTokens.OpaqueFallback
+                if (showSystemWallpaper) appearance.scrim(space)
+                else appearance.colors.canvas
             )
     ) {
         val density = LocalDensity.current
@@ -92,7 +93,7 @@ internal fun SomnBackdrop(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(SomnBackdropTokens.scrim(space))
+                    .background(appearance.scrim(space))
             )
         }
         CompositionLocalProvider(LocalSomnBackdropRendered provides (backdropRendered || showSystemWallpaper)) {

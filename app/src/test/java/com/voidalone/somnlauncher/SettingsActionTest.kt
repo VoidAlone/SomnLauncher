@@ -10,6 +10,7 @@ class SettingsActionTest {
         assertEquals(
             listOf(
                 SomnSettingsAction.OPEN_APPLICATIONS,
+                SomnSettingsAction.CYCLE_APPEARANCE,
                 SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
                 SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
                 SomnSettingsAction.CHOOSE_BACKDROP,
@@ -22,7 +23,22 @@ class SettingsActionTest {
             ),
             orderedSettingsActions(diagnosticsAvailable = false)
         )
-        assertNull(resolveSettingsAction(10, diagnosticsAvailable = false))
+        assertNull(resolveSettingsAction(11, diagnosticsAvailable = false))
+    }
+
+    @Test
+    fun appearanceIsAvailableWithoutApplicationsAndDefaultsToTerminalPerSurface() {
+        assertEquals(
+            SomnSettingsAction.CYCLE_APPEARANCE,
+            orderedSettingsActions(diagnosticsAvailable = false, applicationsEnabled = false).first()
+        )
+        val themes = LauncherThemes(secondary = LauncherTheme.fromStableId("soft"))
+        assertEquals(LauncherTheme.TERMINAL, themes[LauncherSurface.PRIMARY])
+        assertEquals(LauncherTheme.SOFT, themes[LauncherSurface.SECONDARY])
+        assertEquals(LauncherTheme.SOFT, themes[LauncherSurface.PRIMARY].next())
+        assertEquals(LauncherTheme.TERMINAL, themes[LauncherSurface.SECONDARY].next())
+        assertEquals(LauncherTheme.TERMINAL, LauncherTheme.fromStableId("unknown"))
+        assertEquals(LauncherTheme.TERMINAL, LauncherTheme.fromStableId(null))
     }
 
     @Test

@@ -25,6 +25,7 @@ internal fun AppFolderOverlay(
     onChoice: (AppFolderChoice) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LocalSomnAppearance.current.colors
     val draft = picker.draft
     val title = when {
         draft != null -> "New folder"
@@ -32,8 +33,8 @@ internal fun AppFolderOverlay(
         else -> "App folders"
     }
     AppActionOverlay(title, "App folders", onDismiss) {
-        picker.error?.let { Text(it, color = SomnColors.Error) }
-        if (picker.saving) Text("Saving…", color = SomnColors.MutedText)
+        picker.error?.let { Text(it, color = colors.error) }
+        if (picker.saving) Text("Saving…", color = colors.mutedText)
         if (draft == null) {
             picker.choices(folders).forEachIndexed { index, choice ->
                 val label = when (choice) {
