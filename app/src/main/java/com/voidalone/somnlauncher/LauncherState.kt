@@ -137,6 +137,7 @@ enum class SomnSettingsAction {
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
     CYCLE_APPS_FOLDER_PICKER_POSITION,
+    CYCLE_APPS_ITEM_FILL,
     CHOOSE_BACKDROP,
     CLEAR_BACKDROP,
     FOCAL_LEFT,
@@ -175,7 +176,8 @@ internal fun orderedSettingsActions(
             SomnSettingsAction.BACK_TO_SETTINGS,
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
             SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
-            SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION
+            SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION,
+            SomnSettingsAction.CYCLE_APPS_ITEM_FILL
         )
         SettingsCategory.DISPLAY -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
@@ -259,6 +261,8 @@ class LauncherState(
     internal var appsSelectionPanels by mutableStateOf(AppsSelectionPanels())
         private set
     internal var appsFolderPickerPositions by mutableStateOf(AppsFolderPickerPositions())
+        private set
+    internal var appsItemFills by mutableStateOf(AppsItemFills())
         private set
     internal var launcherThemes by mutableStateOf(LauncherThemes())
         private set
@@ -373,6 +377,10 @@ class LauncherState(
 
     internal fun updateAppsFolderPickerPositions(positions: AppsFolderPickerPositions) {
         appsFolderPickerPositions = positions
+    }
+
+    internal fun updateAppsItemFills(fills: AppsItemFills) {
+        appsItemFills = fills
     }
 
     internal fun updateLauncherThemes(themes: LauncherThemes) {
@@ -1017,7 +1025,12 @@ class LauncherState(
             applications.select(projection[destination].componentKey, applicationsCatalog(applications))
         }
         updateSurface(surface, current.copy(applications = next.copy(
-            navigationRequest = ApplicationsNavigationRequest.RevealGridSelection()
+            navigationRequest = ApplicationsNavigationRequest.RevealGridSelection(
+                command.takeIf {
+                    applications.interactionTarget == ApplicationsInteractionTarget.LIST &&
+                        (it == LauncherCommand.UP || it == LauncherCommand.DOWN)
+                }
+            )
         )))
     }
 

@@ -90,6 +90,27 @@ data class ApplicationsVisibleRow(
     val size: Int
 )
 
+/** Target leading-edge position; a row too tall to center starts at the viewport edge. */
+internal fun applicationsCenteredRowOffset(viewportStart: Int, viewportEnd: Int, rowSize: Int): Int =
+    viewportStart + (viewportEnd - viewportStart - rowSize).coerceAtLeast(0) / 2
+
+/** The cursor can travel up to center; only push the viewport in the direction of travel. */
+internal fun applicationsGridRowTargetOffset(
+    viewportStart: Int,
+    viewportEnd: Int,
+    rowTop: Int,
+    rowSize: Int,
+    verticalDirection: LauncherCommand?
+): Int {
+    val lastFullyVisibleTop = (viewportEnd - rowSize).coerceAtLeast(viewportStart)
+    val centeredTop = applicationsCenteredRowOffset(viewportStart, viewportEnd, rowSize)
+    return when (verticalDirection) {
+        LauncherCommand.DOWN -> rowTop.coerceIn(viewportStart, centeredTop)
+        LauncherCommand.UP -> rowTop.coerceIn(centeredTop, lastFullyVisibleTop)
+        else -> rowTop.coerceIn(viewportStart, lastFullyVisibleTop)
+    }
+}
+
 data class ApplicationsViewportLayoutEvidence(
     val generation: ApplicationsViewportGeneration,
     val width: Int,

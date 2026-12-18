@@ -6,6 +6,29 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ApplicationsViewportNavigationTest {
+    @Test
+    fun centersUsingActualRowHeightAndAlignsAnOversizedRowToTheStart() {
+        assertEquals(76, applicationsCenteredRowOffset(0, 200, 48))
+        assertEquals(56, applicationsCenteredRowOffset(-20, 180, 48))
+        assertEquals(0, applicationsCenteredRowOffset(0, 48, 48))
+        assertEquals(-20, applicationsCenteredRowOffset(-20, 30, 60))
+    }
+
+    @Test
+    fun gridOnlyPushesTheViewportAfterCrossingCenterInTheDirectionOfTravel() {
+        fun target(top: Int, direction: LauncherCommand?) =
+            applicationsGridRowTargetOffset(-10, 190, top, 60, direction)
+
+        assertEquals(20, target(20, LauncherCommand.DOWN))
+        assertEquals(60, target(60, LauncherCommand.DOWN))
+        assertEquals(60, target(100, LauncherCommand.DOWN))
+        assertEquals(100, target(100, LauncherCommand.UP))
+        assertEquals(60, target(20, LauncherCommand.UP))
+        assertEquals(100, target(100, null)) // Horizontal navigation only reveals.
+        assertEquals(130, target(155, null))
+        assertEquals(-10, target(-25, null))
+    }
+
     private val projection = identity(10)
 
     @Test

@@ -1,6 +1,7 @@
 package com.voidalone.somnlauncher
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -89,6 +90,36 @@ internal data class AppsSelectionPanels(
         }
 }
 
+internal enum class AppsItemFill(val stableId: String, val title: String) {
+    THEME_DEFAULT("theme_default", "Theme default"),
+    SUBTLE("subtle", "Subtle"),
+    NONE("none", "None");
+
+    fun next(): AppsItemFill = entries[(ordinal + 1) % entries.size]
+
+    fun itemColor(raisedPanel: Color, selection: Color, grid: Boolean, selected: Boolean): Color =
+        if (selected) selection else when (this) {
+            THEME_DEFAULT -> if (grid) raisedPanel else Color.Transparent
+            SUBTLE -> raisedPanel.copy(alpha = raisedPanel.alpha * 0.24f)
+            NONE -> Color.Transparent
+        }
+
+    companion object {
+        fun fromStableId(id: String?): AppsItemFill =
+            entries.firstOrNull { it.stableId == id } ?: THEME_DEFAULT
+    }
+}
+
+internal data class AppsItemFills(
+    val primary: AppsItemFill = AppsItemFill.THEME_DEFAULT,
+    val secondary: AppsItemFill = AppsItemFill.THEME_DEFAULT
+) {
+    operator fun get(surface: LauncherSurface): AppsItemFill = when (surface) {
+        LauncherSurface.PRIMARY -> primary
+        LauncherSurface.SECONDARY -> secondary
+    }
+}
+
 internal class AppsDrawerLayoutPreferences(context: Context) {
     private val store = context.applicationContext.somnPreferences
     val layouts = store.data.map {
@@ -109,6 +140,13 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         AppsFolderPickerPositions(
             primary = AppsFolderPickerPosition.fromStableId(it[PRIMARY_FOLDER_PICKER_POSITION]),
             secondary = AppsFolderPickerPosition.fromStableId(it[SECONDARY_FOLDER_PICKER_POSITION])
+        )
+    }.distinctUntilChanged()
+
+    val itemFills = store.data.map {
+        AppsItemFills(
+            primary = AppsItemFill.fromStableId(it[PRIMARY_ITEM_FILL]),
+            secondary = AppsItemFill.fromStableId(it[SECONDARY_ITEM_FILL])
         )
     }.distinctUntilChanged()
 
@@ -136,6 +174,14 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         store.edit { it[key] = AppsFolderPickerPosition.fromStableId(it[key]).next().stableId }
     }
 
+    suspend fun cycleItemFill(surface: LauncherSurface) {
+        val key = when (surface) {
+            LauncherSurface.PRIMARY -> PRIMARY_ITEM_FILL
+            LauncherSurface.SECONDARY -> SECONDARY_ITEM_FILL
+        }
+        store.edit { it[key] = AppsItemFill.fromStableId(it[key]).next().stableId }
+    }
+
     private companion object {
         val PRIMARY = stringPreferencesKey("apps_drawer_layout_primary")
         val SECONDARY = stringPreferencesKey("apps_drawer_layout_secondary")
@@ -143,5 +189,7 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         val SECONDARY_SELECTION_PANEL = stringPreferencesKey("apps_selection_panel_secondary")
         val PRIMARY_FOLDER_PICKER_POSITION = stringPreferencesKey("apps_folder_picker_position_primary")
         val SECONDARY_FOLDER_PICKER_POSITION = stringPreferencesKey("apps_folder_picker_position_secondary")
+        val PRIMARY_ITEM_FILL = stringPreferencesKey("apps_item_fill_primary")
+        val SECONDARY_ITEM_FILL = stringPreferencesKey("apps_item_fill_secondary")
     }
 }

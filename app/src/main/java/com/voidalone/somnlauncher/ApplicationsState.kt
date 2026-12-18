@@ -12,7 +12,9 @@ enum class ApplicationsInteractionTarget { SEARCH, LIST }
 /** Identity of a single controller request for the results viewport. */
 sealed interface ApplicationsNavigationRequest {
     class CenterSelection internal constructor() : ApplicationsNavigationRequest
-    class RevealGridSelection internal constructor() : ApplicationsNavigationRequest
+    class RevealGridSelection internal constructor(
+        val verticalDirection: LauncherCommand?
+    ) : ApplicationsNavigationRequest
     class ResetToTop internal constructor(
         val projection: ApplicationsProjectionIdentity
     ) : ApplicationsNavigationRequest

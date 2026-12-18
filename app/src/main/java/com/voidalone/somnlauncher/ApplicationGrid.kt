@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +76,7 @@ internal fun ApplicationGrid(
     // Only use layoutInfo once the grid for this generation has actually been placed.
     var placedSize by remember(generation) { mutableStateOf<IntSize?>(null) }
     val selectedKey = applications.selectedComponentKey
+    val itemFill = state.appsItemFills[surface]
     val selectionIdentity = selectedKey to projection
     val navigation = applications.navigationRequest
     var acknowledgedNavigation by remember(viewportOwner, surface) { mutableStateOf(navigation) }
@@ -95,6 +98,37 @@ internal fun ApplicationGrid(
                 ?.let { ApplicationsGridGeometry(generation, projection, measurement, it.maxSpan) }
         }.collect { viewportRegistry.publishGrid(surface, viewportOwner, generation, it) }
     }
+
+    fun selectionStillCurrent() =
+        selectionStillMatches(state, surface, selectedKey, projection, navigation) &&
+            state.appsDrawerLayouts[surface] == AppsDrawerLayout.RAIL_GRID &&
+            state.applicationsViewportMeasurementIdentity(surface) == measurement
+
+    var revealStaged by remember(selectionIdentity, navigation, generation, placedSize) {
+        mutableStateOf(false)
+    }
+    SideEffect {
+        if (navigation !is ApplicationsNavigationRequest.RevealGridSelection ||
+            navigation === acknowledgedNavigation ||
+            !viewportEnabled || viewportTouchActive || acknowledgedTouchEpoch != viewportTouchEpoch ||
+            gridState.isScrollInProgress
+        ) return@SideEffect
+
+        val layout = gridState.layoutInfo
+        if (!layout.matchesPlacement(placedSize, projection) || !selectionStillCurrent()) return@SideEffect
+        val item = layout.visibleItemsInfo.firstOrNull { it.key == selectedKey } ?: return@SideEffect
+        val target = layout.targetRowOffset(item, navigation.verticalDirection)
+        // Stage selection and viewport together, just as with list centering.
+        if ((item.offset.y > target && gridState.canScrollForward) ||
+            (item.offset.y < target && gridState.canScrollBackward)
+        ) {
+            gridState.requestScrollToItem(item.index, -target)
+        }
+        revealStaged = true
+        touchSuppressedSelection = null
+        acknowledgedNavigation = navigation
+    }
+
     LaunchedEffect(selectionIdentity, navigation, generation, placedSize, viewportTouchEpoch, gridState) {
         val pending = navigation.takeUnless { it === acknowledgedNavigation }
         if (acknowledgedTouchEpoch != viewportTouchEpoch || viewportTouchActive) {
@@ -110,15 +144,13 @@ internal fun ApplicationGrid(
             acknowledgedNavigation = navigation
             return@LaunchedEffect
         }
+        if (revealStaged) return@LaunchedEffect
         if (pending == null && touchSuppressedSelection == selectionIdentity) return@LaunchedEffect
         val index = projection.componentKeys.indexOf(selectedKey)
         if (index < 0) return@LaunchedEffect
         val layout = snapshotFlow { gridState.layoutInfo }
             .first { it.matchesPlacement(placedSize, projection) }
-        if (!selectionStillMatches(state, surface, selectedKey, projection, navigation) ||
-            state.appsDrawerLayouts[surface] != AppsDrawerLayout.RAIL_GRID ||
-            state.applicationsViewportMeasurementIdentity(surface) != measurement
-        ) return@LaunchedEffect
+        if (!selectionStillCurrent()) return@LaunchedEffect
 
         if (pending is ApplicationsNavigationRequest.ResetToTop) {
             if (pending.projection != projection) return@LaunchedEffect
@@ -126,19 +158,30 @@ internal fun ApplicationGrid(
                 gridState.isScrollInProgress
             ) gridState.scrollToItem(0)
         } else {
+            val direction = (pending as? ApplicationsNavigationRequest.RevealGridSelection)?.verticalDirection
             val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
-            val start = layout.viewportStartOffset
-            val end = layout.viewportEndOffset
-            if (item == null || item.size.height > end - start) {
-                gridState.scrollToItem(index)
-            } else {
-                val top = item.offset.y
-                val bottom = top + item.size.height
-                val delta = when {
-                    top < start -> top - start
-                    bottom > end -> bottom - end
-                    else -> 0
+            if (item == null) {
+                val row = index / layout.maxSpan
+                val crossedCenter = when (direction) {
+                    LauncherCommand.DOWN -> row > layout.visibleItemsInfo.maxOf { it.row }
+                    LauncherCommand.UP -> row < layout.visibleItemsInfo.minOf { it.row }
+                    else -> false
                 }
+                gridState.scrollToItem(index)
+                if (!selectionStillCurrent()) return@LaunchedEffect
+                if (crossedCenter) {
+                    val landed = gridState.layoutInfo
+                    val destination = landed.visibleItemsInfo.firstOrNull { it.key == selectedKey }
+                    if (destination != null) {
+                        val target = applicationsCenteredRowOffset(
+                            landed.viewportStartOffset, landed.viewportEndOffset, landed.rowHeight(destination)
+                        )
+                        val delta = destination.offset.y - target
+                        if (delta != 0) gridState.scrollBy(delta.toFloat())
+                    }
+                }
+            } else {
+                val delta = item.offset.y - layout.targetRowOffset(item, direction)
                 if (delta != 0) gridState.scrollBy(delta.toFloat())
             }
         }
@@ -160,7 +203,7 @@ internal fun ApplicationGrid(
             items(projectedApps, key = LauncherApp::componentKey) { app ->
                 key(app.user) {
                     ApplicationTile(
-                        app, applicationIconLoader, compact, softGrid, app.componentKey == selectedKey
+                        app, applicationIconLoader, compact, softGrid, itemFill, app.componentKey == selectedKey
                     ) {
                         onAppItemAction(app, it)
                     }
@@ -169,6 +212,16 @@ internal fun ApplicationGrid(
         }
     }
 }
+
+private fun LazyGridLayoutInfo.rowHeight(item: LazyGridItemInfo): Int =
+    visibleItemsInfo.fold(item.size.height) { height, candidate ->
+        if (candidate.row == item.row) maxOf(height, candidate.size.height) else height
+    }
+
+private fun LazyGridLayoutInfo.targetRowOffset(item: LazyGridItemInfo, direction: LauncherCommand?): Int =
+    applicationsGridRowTargetOffset(
+        viewportStartOffset, viewportEndOffset, item.offset.y, rowHeight(item), direction
+    )
 
 private fun Modifier.fadeClippedGridEdges(state: LazyGridState): Modifier = drawWithCache {
     val fadeDepth = 14.dp.toPx().coerceAtMost(size.height)
@@ -244,6 +297,7 @@ private fun ApplicationTile(
     applicationIconLoader: ApplicationIconLoader,
     compact: Boolean,
     softGrid: Boolean,
+    itemFill: AppsItemFill,
     selected: Boolean,
     onAction: (AppItemAction) -> Unit
 ) {
@@ -252,7 +306,10 @@ private fun ApplicationTile(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) colors.selection else colors.raisedPanel, appearance.itemShape)
+            .background(
+                itemFill.itemColor(colors.raisedPanel, colors.selection, grid = true, selected = selected),
+                appearance.itemShape
+            )
             .border(
                 if (selected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
                 if (selected) colors.focusBorder else Color.Transparent,

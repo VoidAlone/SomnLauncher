@@ -164,6 +164,13 @@ class LauncherSession(private val application: Application) {
             }
         }
         processScope.launch {
+            appsDrawerLayoutPreferences.itemFills.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=apps_item_fill_read_failed", error)
+                state.updateStatus("Couldn't load app item fill")
+            }.collectLatest(state::updateAppsItemFills)
+        }
+        processScope.launch {
             appearancePreferences.themes.catch { error ->
                 if (error !is IOException) throw error
                 Log.e(LAUNCHER_TAG, "event=appearance_read_failed", error)
@@ -516,6 +523,14 @@ class LauncherSession(private val application: Application) {
                 } catch (error: IOException) {
                     Log.e(LAUNCHER_TAG, "event=apps_folder_picker_position_save_failed surface=$surface", error)
                     state.updateStatus("Couldn't save folder picker position")
+                }
+            }
+            SomnSettingsAction.CYCLE_APPS_ITEM_FILL -> processScope.launch {
+                try {
+                    appsDrawerLayoutPreferences.cycleItemFill(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=apps_item_fill_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save app item fill")
                 }
             }
             SomnSettingsAction.CHOOSE_BACKDROP -> {

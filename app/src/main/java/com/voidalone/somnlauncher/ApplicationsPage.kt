@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -386,6 +387,7 @@ private fun ApplicationList(
         projectedApps.map(LauncherApp::componentKey)
     )
     val selectedComponentKey = applications.selectedComponentKey
+    val itemFill = state.appsItemFills[surface]
     val navigationRequest = applications.navigationRequest
     val selectionIdentity = selectedComponentKey to projectionIdentity
     val measurementIdentity = state.applicationsViewportMeasurementIdentity(surface)
@@ -473,6 +475,46 @@ private fun ApplicationList(
         projectionIdentity = projectionIdentity,
         layoutIdentity = layoutIdentity to layoutEvidence?.placement
     )
+    fun selectionStillCurrent() = selectionStillMatches(
+        state, surface, selectedComponentKey, projectionIdentity, navigationRequest
+    ) && state.appsDrawerLayouts[surface] != AppsDrawerLayout.RAIL_GRID &&
+        state.applicationsViewportMeasurementIdentity(surface) == measurementIdentity
+
+    // Stage known destinations while applying the highlight change, before layout.
+    // Centering needs a measured row; a page jump already carries an exact scroll position.
+    var scrollStaged by remember(revealTrigger, navigationRequest, measurementGeneration) {
+        mutableStateOf(false)
+    }
+    SideEffect {
+        if (navigationRequest === acknowledgedNavigation ||
+            !viewportEnabled || viewportTouchActive || acknowledgedTouchEpoch != viewportTouchEpoch ||
+            !selectionStillCurrent()
+        ) return@SideEffect
+        if (navigationRequest !is ApplicationsNavigationRequest.CenterSelection &&
+            (navigationRequest !is ApplicationsNavigationRequest.LandViewport ||
+                navigationRequest.generation != measurementGeneration)
+        ) return@SideEffect
+
+        val observation = ApplicationsPublicationSnapshot(
+            viewport = listState.applicationsViewportSnapshot(),
+            layoutEvidence = layoutEvidence,
+            touchActive = false
+        ).currentObservation(projectionIdentity, measurementGeneration) ?: return@SideEffect
+        if (navigationRequest is ApplicationsNavigationRequest.LandViewport) {
+            val landing = navigationRequest.landing
+            listState.requestScrollToItem(landing.firstVisibleIndex, landing.scrollOffset)
+        } else {
+            val row = observation.visibleRows.firstOrNull { it.componentKey == selectedComponentKey }
+                ?: return@SideEffect
+            val centeredOffset = applicationsCenteredRowOffset(
+                observation.viewportStartOffset, observation.viewportEndOffset, row.size
+            )
+            if (row.offset != centeredOffset) listState.requestScrollToItem(row.index, -centeredOffset)
+        }
+        scrollStaged = true
+        touchSuppressedSelection = null
+        acknowledgedNavigation = navigationRequest
+    }
     LaunchedEffect(
         revealTrigger,
         navigationRequest,
@@ -496,16 +538,10 @@ private fun ApplicationList(
             acknowledgedNavigation = navigationRequest
             return@LaunchedEffect
         }
+        if (scrollStaged) return@LaunchedEffect
         val centerSelection = pendingNavigation is ApplicationsNavigationRequest.CenterSelection
         val viewportLanding = (pendingNavigation as? ApplicationsNavigationRequest.LandViewport)
             ?.takeIf { it.generation == measurementGeneration }?.landing
-        fun selectionStillCurrent() = selectionStillMatches(
-            state,
-            surface,
-            selectedComponentKey,
-            projectionIdentity,
-            navigationRequest
-        )
         if (pendingNavigation is ApplicationsNavigationRequest.ResetToTop) {
             if (pendingNavigation.projection != projectionIdentity || !selectionStillCurrent()) {
                 return@LaunchedEffect
@@ -551,8 +587,9 @@ private fun ApplicationList(
             val row = layout.visibleItemsInfo.firstOrNull {
                 it.index == index && it.key == selectedComponentKey
             } ?: return@LaunchedEffect
-            val centeredOffset = layout.viewportStartOffset +
-                (layout.viewportEndOffset - layout.viewportStartOffset - row.size) / 2
+            val centeredOffset = applicationsCenteredRowOffset(
+                layout.viewportStartOffset, layout.viewportEndOffset, row.size
+            )
             val delta = row.offset - centeredOffset
             if (delta != 0) listState.scrollBy(delta.toFloat())
             acknowledgedNavigation = navigationRequest
@@ -600,6 +637,7 @@ private fun ApplicationList(
                         applicationIconLoader = applicationIconLoader,
                         catalogIndex = catalogIndex,
                         isSelected = app.componentKey == applications.selectedComponentKey,
+                        itemFill = itemFill,
                         compact = compact,
                         compactDisambiguator = if (
                             compact && projectedApps.count {
@@ -834,6 +872,7 @@ private fun ApplicationRow(
     applicationIconLoader: ApplicationIconLoader,
     catalogIndex: Int,
     isSelected: Boolean,
+    itemFill: AppsItemFill,
     compact: Boolean,
     compactDisambiguator: String?,
     onAppItemAction: (LauncherApp, AppItemAction) -> Unit
@@ -844,7 +883,10 @@ private fun ApplicationRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = SomnApplicationRowTokens.minimumHeight(compact))
-            .background(if (isSelected) colors.selection else Color.Transparent, appearance.itemShape)
+            .background(
+                itemFill.itemColor(colors.raisedPanel, colors.selection, grid = false, selected = isSelected),
+                appearance.itemShape
+            )
             .border(
                 if (isSelected) SomnBorderTokens.StandardWidth else SomnBorderTokens.NoWidth,
                 if (isSelected) colors.focusBorder else Color.Transparent,

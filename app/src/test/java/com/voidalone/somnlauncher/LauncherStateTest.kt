@@ -97,6 +97,24 @@ class LauncherStateTest {
     }
 
     @Test
+    fun appItemFillChangesOnlyTheRequestedSurfacesAppearance() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val drawerBefore = state.applicationsState(bottom)
+        val topMeasurement = state.applicationsViewportMeasurementIdentity(top)
+        val bottomMeasurement = state.applicationsViewportMeasurementIdentity(bottom)
+
+        state.updateAppsItemFills(AppsItemFills(secondary = AppsItemFill.NONE))
+
+        assertEquals(AppsItemFill.THEME_DEFAULT, state.appsItemFills[top])
+        assertEquals(AppsItemFill.NONE, state.appsItemFills[bottom])
+        assertEquals(drawerBefore, state.applicationsState(bottom))
+        assertEquals(topMeasurement, state.applicationsViewportMeasurementIdentity(top))
+        assertEquals(bottomMeasurement, state.applicationsViewportMeasurementIdentity(bottom))
+    }
+
+    @Test
     fun appsSelectionPanelDefaultsToAutoAndNeverShowsInspectorWhenNarrow() {
         val auto = AppsSelectionPanel.fromStableId(null)
         val compact = AppsSelectionPanel.fromStableId("compact_bar")
@@ -1595,6 +1613,11 @@ class LauncherStateTest {
         assertTrue(state.activate(top))
         navigateFromLogicalFocus(state, LauncherCommand.DOWN, registry)
         assertEquals(apps[4].componentKey, state.selectedApp(top)?.componentKey)
+        assertEquals(
+            LauncherCommand.DOWN,
+            (state.applicationsState(top).navigationRequest as
+                ApplicationsNavigationRequest.RevealGridSelection).verticalDirection
+        )
         assertTrue(state.activate(bottom))
         navigateFromLogicalFocus(state, LauncherCommand.DOWN, registry)
         assertEquals(apps[3].componentKey, state.selectedApp(bottom)?.componentKey)
@@ -1605,6 +1628,10 @@ class LauncherStateTest {
         registry.publishGrid(bottom, bottomOwner, generation, geometry(bottom, 3))
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
         assertEquals(apps[4].componentKey, state.selectedApp(bottom)?.componentKey)
+        assertNull(
+            (state.applicationsState(bottom).navigationRequest as
+                ApplicationsNavigationRequest.RevealGridSelection).verticalDirection
+        )
 
         val replacement = registry.registerOwner(bottom)
         val replacementGeneration = ApplicationsViewportGeneration.next()

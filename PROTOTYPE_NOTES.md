@@ -397,3 +397,19 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - Soft’s bottom folder strip uses unboxed labels, with accent text and a short underline for the active collection. It keeps its existing footprint, 48 dp targets, centering, overflow reveal, and folder gestures. Terminal, the side rail, drawer surfaces, and settings are unchanged; icons are deferred.
 - Patch reviewed statically; build and device verification are deferred to the parent session.
 - Soft nav tabs, folder rail/strip items, and app grid/list items now use press-only ripples so Compose's native focus/hover tint doesn't compete with Somn's selection. Terminal keeps its default indication. Hardware confirmation is pending.
+
+## App item fill
+
+- **Settings → Drawer → App item fill** cycles **Theme default** (filled grid tiles, clear list rows as before), **Subtle** (a translucent theme tint on both), and **None** (no idle fill). Saved per display. Selected items keep their existing fill and outline; drawer tint, item geometry, and viewport identity are unchanged.
+- Debug build and unit tests passed; installed on the Thor. The user liked the flatter look.
+
+## List D-pad centering follow-up
+
+- The user saw the list highlight jump ahead of recentering on both taps and holds; touch scrolling felt fine. For an already measured destination row, the list now requests centering in the same layout pass as the highlight change. Offscreen destinations retain the existing fallback; no scroll animation or touch changes were added.
+- Debug build and unit tests passed; installed on the Thor. The user retested and reported that the jump appears fixed.
+- Left/Right viewport jumps still showed the flash in the user's follow-up. Their existing landing offset now gets staged in the same layout pass as the highlight too, without changing page size or repeat behavior. The user confirmed the follow-up looked good on Thor.
+
+## Grid D-pad centering
+
+- No setting: Up/Down moves the highlight freely until it reaches the middle of the visible grid, then scrolls the rows under it in the direction of travel. The grid clamps at either end without extra padding. Left/Right still navigates within the row without recentering, and touch drag/fling behavior is unchanged.
+- Measured destinations stage the scroll with the highlight, as in the list. Debug build and unit tests passed, and the user liked the result on Thor.
