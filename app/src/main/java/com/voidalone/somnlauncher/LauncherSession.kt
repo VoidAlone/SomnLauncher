@@ -18,13 +18,16 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 
 private const val LAUNCHER_TAG = "SomnLauncher"
@@ -47,6 +50,8 @@ class LauncherSession(private val application: Application) {
     private val appsDrawerLayoutPreferences = AppsDrawerLayoutPreferences(application)
     private val appearancePreferences = AppearancePreferences(application)
     private val appearanceUpdateMutex = Mutex()
+    private val iconPackCatalog = AppIconPackCatalog(application.packageManager)
+    private val iconPackRefresh = MutableStateFlow(0L)
     private val catalogRefreshReasons = linkedSetOf<String>()
     private var automaticRetryAvailable = true
     private val catalogRefreshRunnable = Runnable {
@@ -186,6 +191,32 @@ class LauncherSession(private val application: Application) {
             }
         }
         processScope.launch {
+            var loaded: LoadedAppIconPack? = null
+            val requestedPack = appearancePreferences.iconPackPackage.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=app_icon_pack_read_failed", error)
+                emit(null)
+            }
+            combine(requestedPack, iconPackRefresh) { requested, _ -> requested }.collectLatest { requested ->
+                val previous = loaded
+                val (installed, next) = withContext(Dispatchers.IO) {
+                    try {
+                        val installed = iconPackCatalog.installed()
+                        val selected = installed.firstOrNull { it.packageName == requested }
+                        val next = if (selected == previous?.info) previous
+                            else selected?.let { iconPackCatalog.load(it) }
+                        installed to next
+                    } catch (error: SecurityException) {
+                        Log.w(LAUNCHER_TAG, "event=app_icon_pack_unavailable", error)
+                        emptyList<AppIconPackInfo>() to null
+                    }
+                }
+                loaded = next
+                applicationIconLoader.setIconPack(next)
+                state.updateAppIconPackSettings(AppIconPackSettings(installed, requested, next?.info))
+            }
+        }
+        processScope.launch {
             appearancePreferences.themes.catch { error ->
                 if (error !is IOException) throw error
                 Log.e(LAUNCHER_TAG, "event=appearance_read_failed", error)
@@ -316,6 +347,7 @@ class LauncherSession(private val application: Application) {
             return
         }
         applicationIconLoader.invalidatePackages(packageNames, user)
+        iconPackRefresh.value += 1
         scheduleCatalogRefresh(reason, user)
     }
 
@@ -506,6 +538,19 @@ class LauncherSession(private val application: Application) {
                 } catch (error: IOException) {
                     Log.e(LAUNCHER_TAG, "event=appearance_save_failed surface=$surface", error)
                     state.updateStatus("Couldn't save display appearance")
+                }
+            }
+            SomnSettingsAction.CYCLE_APP_ICON_PACK -> processScope.launch {
+                val installed = state.appIconPackSettings.installed
+                if (installed.isEmpty()) {
+                    state.updateStatus("No compatible icon packs found")
+                    return@launch
+                }
+                try {
+                    appearancePreferences.cycleAppIconPack(installed)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=app_icon_pack_save_failed", error)
+                    state.updateStatus("Couldn't save app icons")
                 }
             }
             SomnSettingsAction.TOGGLE_IMMERSIVE -> processScope.launch {

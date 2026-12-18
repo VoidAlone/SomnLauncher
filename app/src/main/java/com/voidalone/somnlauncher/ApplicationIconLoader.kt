@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,8 @@ class ApplicationIconLoader internal constructor(
         maximumFailures = ICON_FAILURE_CACHE_ENTRIES
     )
     private val packageEpochs = ApplicationIconEpochAuthority()
+    private data class IconSource(val epoch: Long = 0, val pack: LoadedAppIconPack? = null)
+    private var iconSource by mutableStateOf(IconSource())
 
     var globalCacheEpoch by mutableLongStateOf(0L)
         private set
@@ -40,11 +43,21 @@ class ApplicationIconLoader internal constructor(
         request: ApplicationIconCacheKey
     ): Bitmap? {
         if (request.targetSizePx <= 0) return null
+        val source = iconSource
+        if (request.iconPackEpoch != source.epoch) return null
         val packageIdentity = app.iconPackageIdentity()
         return store.load(request) {
             // Reset the placeholder immediately, but resolve once the coalesced catalog refresh
             // confirms the replacement is queryable.
             packageEpochs.awaitAcknowledged(packageIdentity, request.packageEpoch)
+            val packed = try {
+                source.pack?.drawable(app.componentKey, request.densityDpi)
+                    ?.let { rasterizeIcon(it, request.targetSizePx) }
+            } catch (_: RuntimeException) {
+                // A pack resource may be broken or missing. Still show the stock icon.
+                null
+            }
+            if (packed != null) return@load packed
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(app.component)
@@ -66,8 +79,17 @@ class ApplicationIconLoader internal constructor(
             packageIdentity = packageIdentity,
             targetSizePx = targetSizePx,
             densityDpi = densityDpi,
-            packageEpoch = packageEpochs.epoch(packageIdentity)
+            packageEpoch = packageEpochs.epoch(packageIdentity),
+            iconPackEpoch = iconSource.epoch
         )
+    }
+
+    internal fun setIconPack(pack: LoadedAppIconPack?) {
+        val previous = iconSource
+        if (previous.pack === pack) return
+        val epoch = previous.epoch + 1
+        iconSource = IconSource(epoch, pack)
+        store.invalidateWhere { it.iconPackEpoch != epoch }
     }
 
     /** Called synchronously from every package callback before catalog refresh debounce. */

@@ -432,3 +432,9 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The Apps search bar labels its scope **All Apps**, including while browsing a folder. An accessible **Clear search** × appears for a nonempty query, separate from the editor's tap-to-open-keyboard region.
 - Clearing a folder search restores the original folder and selection, like Back. In All Apps it clears only the text without changing edit mode or requesting the keyboard. Both actions are local to the display.
 - Debug build and unit tests passed; installed on the Thor for a feel check.
+
+## App icon packs
+
+- **Settings → Appearance → App icons** cycles System icons and compatible installed packs, shared by both displays. Matches exact launcher components using `appfilter.xml` (compiled XML or asset); missing or broken entries keep the stock icon. Packs are read as resources, not launched.
+- Pack changes refresh the shared icon cache without touching selection or drawer navigation. An unavailable saved pack falls back to System icons. Masks for unmatched apps, dynamic icons, and per-app overrides are deferred.
+- Build and unit tests passed; installed on the Thor. The user tried Crayon and reported that the transition was smooth.

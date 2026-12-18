@@ -108,7 +108,7 @@ internal fun SettingsPage(
                                 action, state.backdropSettings, state.appsDrawerLayouts[surface],
                                 state.appsSelectionPanels[surface], state.appsFolderPickerPositions[surface],
                                 state.appsItemFills[surface], state.folderStripStyles[surface],
-                                state.launcherThemes[surface],
+                                state.launcherThemes[surface], state.appIconPackSettings,
                                 state.immersiveModes[surface], activityWindow
                             )
                             SelectableAction(row + firstListIndex, selected, title, detail, onSelectAndActivate)
@@ -129,16 +129,18 @@ private fun settingsActionCopy(
     itemFill: AppsItemFill,
     folderStripStyle: FolderStripStyle,
     theme: LauncherTheme,
+    iconPacks: AppIconPackSettings,
     immersive: Boolean,
     activityWindow: Boolean
 ): Pair<String, String> = when (action) {
-    SomnSettingsAction.OPEN_APPEARANCE -> "Appearance" to "Theme and Somn backdrop"
+    SomnSettingsAction.OPEN_APPEARANCE -> "Appearance" to "Theme, app icons, and Somn backdrop"
     SomnSettingsAction.OPEN_DRAWER -> "Drawer" to "Apps layout, folders, and item appearance"
     SomnSettingsAction.OPEN_DISPLAY -> "Display" to "Immersive mode"
     SomnSettingsAction.OPEN_CONTROLS -> "Controls" to "Controller, keyboard, and touch shortcuts"
     SomnSettingsAction.BACK_TO_SETTINGS -> "Back" to "Return to Settings"
     SomnSettingsAction.CYCLE_APPEARANCE -> "Theme" to
         "${theme.title} • Activate to switch this display"
+    SomnSettingsAction.CYCLE_APP_ICON_PACK -> "App icons" to iconPacks.detail
     SomnSettingsAction.TOGGLE_IMMERSIVE -> "Immersive mode" to when {
         !activityWindow -> "${if (immersive) "On" else "Off"} • Applies in Somn activities only"
         immersive -> "On • Swipe an edge to show Android bars"

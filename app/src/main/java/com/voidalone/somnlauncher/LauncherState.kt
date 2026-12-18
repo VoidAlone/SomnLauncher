@@ -133,6 +133,7 @@ enum class SomnSettingsAction {
     OPEN_CONTROLS,
     BACK_TO_SETTINGS,
     CYCLE_APPEARANCE,
+    CYCLE_APP_ICON_PACK,
     TOGGLE_IMMERSIVE,
     CYCLE_APPS_DRAWER_LAYOUT,
     CYCLE_APPS_SELECTION_PANEL,
@@ -165,6 +166,7 @@ internal fun orderedSettingsActions(
         SettingsCategory.APPEARANCE -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
             SomnSettingsAction.CYCLE_APPEARANCE,
+            SomnSettingsAction.CYCLE_APP_ICON_PACK,
             SomnSettingsAction.CHOOSE_BACKDROP,
             SomnSettingsAction.CLEAR_BACKDROP,
             SomnSettingsAction.FOCAL_LEFT,
@@ -269,6 +271,8 @@ class LauncherState(
     internal var folderStripStyles by mutableStateOf(FolderStripStyles())
         private set
     internal var launcherThemes by mutableStateOf(LauncherThemes())
+        private set
+    internal var appIconPackSettings by mutableStateOf(AppIconPackSettings())
         private set
     internal var immersiveModes by mutableStateOf(LauncherImmersiveModes())
         private set
@@ -393,6 +397,10 @@ class LauncherState(
 
     internal fun updateLauncherThemes(themes: LauncherThemes) {
         launcherThemes = themes
+    }
+
+    internal fun updateAppIconPackSettings(settings: AppIconPackSettings) {
+        appIconPackSettings = settings
     }
 
     internal fun updateImmersiveModes(modes: LauncherImmersiveModes) {

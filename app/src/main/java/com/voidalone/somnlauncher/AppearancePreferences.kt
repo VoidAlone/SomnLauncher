@@ -53,6 +53,14 @@ internal class AppearancePreferences(context: Context) {
             secondary = it[IMMERSIVE_SECONDARY] ?: false
         )
     }.distinctUntilChanged()
+    val iconPackPackage = store.data.map { it[ICON_PACK_PACKAGE] }.distinctUntilChanged()
+
+    suspend fun cycleAppIconPack(installed: List<AppIconPackInfo>) {
+        store.edit { values ->
+            val next = nextAppIconPackPackage(values[ICON_PACK_PACKAGE], installed)
+            if (next == null) values.remove(ICON_PACK_PACKAGE) else values[ICON_PACK_PACKAGE] = next
+        }
+    }
 
     suspend fun toggleImmersive(surface: LauncherSurface) {
         val key = when (surface) {
@@ -75,5 +83,6 @@ internal class AppearancePreferences(context: Context) {
         val SECONDARY = stringPreferencesKey("launcher_theme_secondary")
         val IMMERSIVE_PRIMARY = booleanPreferencesKey("launcher_immersive_primary")
         val IMMERSIVE_SECONDARY = booleanPreferencesKey("launcher_immersive_secondary")
+        val ICON_PACK_PACKAGE = stringPreferencesKey("launcher_app_icon_pack")
     }
 }

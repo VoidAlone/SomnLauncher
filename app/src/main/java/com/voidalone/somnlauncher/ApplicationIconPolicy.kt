@@ -23,7 +23,8 @@ internal data class ApplicationIconCacheKey(
     val userIdentity: Int,
     val targetSizePx: Int,
     val densityDpi: Int,
-    val packageEpoch: Long
+    val packageEpoch: Long,
+    val iconPackEpoch: Long = 0L
 )
 
 internal data class ApplicationIconPackageIdentity(
@@ -81,11 +82,13 @@ internal fun applicationIconCacheKey(
     packageIdentity: ApplicationIconPackageIdentity,
     targetSizePx: Int,
     densityDpi: Int,
-    packageEpoch: Long
+    packageEpoch: Long,
+    iconPackEpoch: Long = 0L
 ) = ApplicationIconCacheKey(
     componentIdentity = componentIdentity,
     userIdentity = packageIdentity.userIdentity,
     targetSizePx = targetSizePx,
     densityDpi = densityDpi,
-    packageEpoch = packageEpoch
+    packageEpoch = packageEpoch,
+    iconPackEpoch = iconPackEpoch
 )

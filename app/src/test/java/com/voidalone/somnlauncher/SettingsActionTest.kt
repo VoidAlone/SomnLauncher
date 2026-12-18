@@ -25,6 +25,7 @@ class SettingsActionTest {
             listOf(
                 SomnSettingsAction.BACK_TO_SETTINGS,
                 SomnSettingsAction.CYCLE_APPEARANCE,
+                SomnSettingsAction.CYCLE_APP_ICON_PACK,
                 SomnSettingsAction.CHOOSE_BACKDROP,
                 SomnSettingsAction.CLEAR_BACKDROP,
                 SomnSettingsAction.FOCAL_LEFT,
