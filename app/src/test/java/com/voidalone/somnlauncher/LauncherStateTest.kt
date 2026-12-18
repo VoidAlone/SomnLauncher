@@ -1616,7 +1616,7 @@ class LauncherStateTest {
         assertEquals(
             LauncherCommand.DOWN,
             (state.applicationsState(top).navigationRequest as
-                ApplicationsNavigationRequest.RevealGridSelection).verticalDirection
+                ApplicationsNavigationRequest.RevealGridSelection).direction
         )
         assertTrue(state.activate(bottom))
         navigateFromLogicalFocus(state, LauncherCommand.DOWN, registry)
@@ -1628,9 +1628,10 @@ class LauncherStateTest {
         registry.publishGrid(bottom, bottomOwner, generation, geometry(bottom, 3))
         navigateFromLogicalFocus(state, LauncherCommand.RIGHT, registry)
         assertEquals(apps[4].componentKey, state.selectedApp(bottom)?.componentKey)
-        assertNull(
+        assertEquals(
+            LauncherCommand.RIGHT,
             (state.applicationsState(bottom).navigationRequest as
-                ApplicationsNavigationRequest.RevealGridSelection).verticalDirection
+                ApplicationsNavigationRequest.RevealGridSelection).direction
         )
 
         val replacement = registry.registerOwner(bottom)

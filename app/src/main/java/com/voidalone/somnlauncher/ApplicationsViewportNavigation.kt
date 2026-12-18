@@ -111,6 +111,13 @@ internal fun applicationsGridRowTargetOffset(
     }
 }
 
+/** A measured content edge limits travel; an offscreen edge cannot clamp a near-row glide. */
+internal fun applicationsGridClampedScroll(delta: Int, available: Int?): Int {
+    if (available == null) return delta
+    val room = available.coerceAtLeast(0)
+    return delta.coerceIn(-room, room)
+}
+
 data class ApplicationsViewportLayoutEvidence(
     val generation: ApplicationsViewportGeneration,
     val width: Int,

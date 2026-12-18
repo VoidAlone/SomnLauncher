@@ -1026,10 +1026,7 @@ class LauncherState(
         }
         updateSurface(surface, current.copy(applications = next.copy(
             navigationRequest = ApplicationsNavigationRequest.RevealGridSelection(
-                command.takeIf {
-                    applications.interactionTarget == ApplicationsInteractionTarget.LIST &&
-                        (it == LauncherCommand.UP || it == LauncherCommand.DOWN)
-                }
+                command.takeIf { applications.interactionTarget == ApplicationsInteractionTarget.LIST }
             )
         )))
     }

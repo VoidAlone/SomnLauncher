@@ -13,7 +13,7 @@ enum class ApplicationsInteractionTarget { SEARCH, LIST }
 sealed interface ApplicationsNavigationRequest {
     class CenterSelection internal constructor() : ApplicationsNavigationRequest
     class RevealGridSelection internal constructor(
-        val verticalDirection: LauncherCommand?
+        val direction: LauncherCommand?
     ) : ApplicationsNavigationRequest
     class ResetToTop internal constructor(
         val projection: ApplicationsProjectionIdentity

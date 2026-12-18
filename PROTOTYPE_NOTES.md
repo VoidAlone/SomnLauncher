@@ -413,3 +413,10 @@ Package IDs shown in dated sections before the permanent identity migration are 
 
 - No setting: Up/Down moves the highlight freely until it reaches the middle of the visible grid, then scrolls the rows under it in the direction of travel. The grid clamps at either end without extra padding. Left/Right still navigates within the row without recentering, and touch drag/fling behavior is unchanged.
 - Measured destinations stage the scroll with the highlight, as in the list. Debug build and unit tests passed, and the user liked the result on Thor.
+
+## Grid glide experiment
+
+- `78f423b` checkpoints the verified snap behavior. The first grid-only 100 ms glide felt good at center on Thor, but the outline blinked at the handoff and end-clamped moves snapped.
+- The follow-up uses one cursor treatment at rest and in motion. Grid scroll clamps to available room, and the cursor interpolates from its last drawn position to the tile's final position on the same animation clock. Far/offscreen recoveries retain the snap path. List and touch scroll behavior are unchanged.
+- Debug build and unit tests passed; the Thor retest felt much smoother. Horizontal cursor movement remains immediate.
+- Left/Right now uses the same 100 ms cursor glide without starting vertical scroll. It can finish an already-moving row, and it stops at either edge of the row; no wrapping or new setting. Debug build and unit tests passed; installed for a Thor feel check.

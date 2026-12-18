@@ -24,9 +24,18 @@ class ApplicationsViewportNavigationTest {
         assertEquals(60, target(100, LauncherCommand.DOWN))
         assertEquals(100, target(100, LauncherCommand.UP))
         assertEquals(60, target(20, LauncherCommand.UP))
-        assertEquals(100, target(100, null)) // Horizontal navigation only reveals.
+        assertEquals(100, target(100, LauncherCommand.RIGHT)) // Horizontal navigation only reveals.
         assertEquals(130, target(155, null))
         assertEquals(-10, target(-25, null))
+    }
+
+    @Test
+    fun gridGlideKeepsOnlyTheScrollAvailableAtEitherEnd() {
+        assertEquals(19, applicationsGridClampedScroll(70, 19))
+        assertEquals(-19, applicationsGridClampedScroll(-70, 19))
+        assertEquals(0, applicationsGridClampedScroll(-70, 0))
+        assertEquals(0, applicationsGridClampedScroll(70, -3))
+        assertEquals(70, applicationsGridClampedScroll(70, null))
     }
 
     private val projection = identity(10)
