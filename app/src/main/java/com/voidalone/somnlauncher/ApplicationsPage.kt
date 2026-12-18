@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,9 +47,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -239,56 +233,7 @@ private fun AppsCollectionRail(
 }
 
 @Composable
-private fun AppsCollectionStrip(
-    state: LauncherState,
-    surface: LauncherSurface,
-    applications: ApplicationsState
-) {
-    val folders = state.appFolders
-    val plainLabels = state.launcherThemes[surface] == LauncherTheme.SOFT
-    val activeFolder = applications.folderName.takeIf { applications.folderSearch == null }
-    val selectedIndex = folders.indexOfFirst { it.name == activeFolder } + 1
-    val stripState = rememberLazyListState()
-    LaunchedEffect(activeFolder, selectedIndex) {
-        val layout = snapshotFlow { stripState.layoutInfo }.first {
-            it.totalItemsCount > selectedIndex && it.viewportEndOffset > it.viewportStartOffset
-        }
-        val item = layout.visibleItemsInfo.firstOrNull {
-            it.index == selectedIndex && it.key == (activeFolder ?: 1)
-        }
-        if (item == null || item.offset < layout.viewportStartOffset ||
-            item.offset + item.size > layout.viewportEndOffset
-        ) {
-            stripState.scrollToItem(selectedIndex)
-        }
-    }
-    LazyRow(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SomnSpacing.Compact, vertical = SomnSpacing.Small)
-            .height(SomnDensityTokens.ChromeTouchTarget)
-            .selectableGroup(),
-        state = stripState,
-        horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard, Alignment.CenterHorizontally)
-    ) {
-        item(key = 1) {
-            AppsCollectionItem(
-                "All Apps", activeFolder == null, chip = true, plainLabel = plainLabels,
-                onSelect = { state.touchChooseAppCollection(surface, null) }
-            )
-        }
-        items(folders, key = AppFolder::name) { folder ->
-            AppsCollectionItem(
-                folder.name, activeFolder == folder.name, chip = true, plainLabel = plainLabels,
-                onSelect = { state.touchChooseAppCollection(surface, folder.name) },
-                onOptions = { state.touchOpenAppFolderActions(surface, folder.name) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppsCollectionItem(
+internal fun AppsCollectionItem(
     label: String,
     selected: Boolean,
     chip: Boolean = false,
@@ -325,16 +270,7 @@ private fun AppsCollectionItem(
     Box(
         size
             .then(chrome)
-            .semantics { this.selected = selected }
-            .combinedClickable(
-                interactionSource = null,
-                indication = somnItemIndication(),
-                role = Role.Tab,
-                onLongClickLabel = if (onOptions != null) "Folder options" else null,
-                onLongClick = onOptions,
-                onClick = onSelect
-            )
-            .mouseItemClicks(onPrimaryClick = onSelect, onSecondaryClick = onOptions)
+            .appCollectionTab(selected, onSelect, onOptions)
             .padding(
                 horizontal = if (chip) SomnSpacing.Panel else SomnSpacing.Compact,
                 vertical = if (chip) 0.dp else SomnSpacing.Compact
@@ -699,6 +635,7 @@ private fun ApplicationsResultsFrame(
                 compact = compact,
                 softGrid = softGrid,
                 onQueryChange = onQueryChange,
+                onClearQuery = { state.touchClearApplicationsQuery(surface) },
                 onSearchTouch = onSearchTouch,
                 onConsumeImeRequest = onConsumeImeRequest,
                 onTextInputActiveChanged = onTextInputActiveChanged,

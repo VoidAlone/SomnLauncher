@@ -120,6 +120,30 @@ internal data class AppsItemFills(
     }
 }
 
+internal enum class FolderStripStyle(val stableId: String, val title: String) {
+    LABELS("labels", "Labels"),
+    ADAPTIVE_DOTS("adaptive_dots", "Adaptive dots"),
+    SEMANTIC_DOTS("semantic_dots", "Semantic dots"),
+    COMPACT_TABS("compact_tabs", "Compact tabs");
+
+    fun next(): FolderStripStyle = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStableId(id: String?): FolderStripStyle =
+            entries.firstOrNull { it.stableId == id } ?: LABELS
+    }
+}
+
+internal data class FolderStripStyles(
+    val primary: FolderStripStyle = FolderStripStyle.LABELS,
+    val secondary: FolderStripStyle = FolderStripStyle.LABELS
+) {
+    operator fun get(surface: LauncherSurface): FolderStripStyle = when (surface) {
+        LauncherSurface.PRIMARY -> primary
+        LauncherSurface.SECONDARY -> secondary
+    }
+}
+
 internal class AppsDrawerLayoutPreferences(context: Context) {
     private val store = context.applicationContext.somnPreferences
     val layouts = store.data.map {
@@ -147,6 +171,13 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         AppsItemFills(
             primary = AppsItemFill.fromStableId(it[PRIMARY_ITEM_FILL]),
             secondary = AppsItemFill.fromStableId(it[SECONDARY_ITEM_FILL])
+        )
+    }.distinctUntilChanged()
+
+    val folderStripStyles = store.data.map {
+        FolderStripStyles(
+            primary = FolderStripStyle.fromStableId(it[PRIMARY_FOLDER_STRIP_STYLE]),
+            secondary = FolderStripStyle.fromStableId(it[SECONDARY_FOLDER_STRIP_STYLE])
         )
     }.distinctUntilChanged()
 
@@ -182,6 +213,14 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         store.edit { it[key] = AppsItemFill.fromStableId(it[key]).next().stableId }
     }
 
+    suspend fun cycleFolderStripStyle(surface: LauncherSurface) {
+        val key = when (surface) {
+            LauncherSurface.PRIMARY -> PRIMARY_FOLDER_STRIP_STYLE
+            LauncherSurface.SECONDARY -> SECONDARY_FOLDER_STRIP_STYLE
+        }
+        store.edit { it[key] = FolderStripStyle.fromStableId(it[key]).next().stableId }
+    }
+
     private companion object {
         val PRIMARY = stringPreferencesKey("apps_drawer_layout_primary")
         val SECONDARY = stringPreferencesKey("apps_drawer_layout_secondary")
@@ -191,5 +230,7 @@ internal class AppsDrawerLayoutPreferences(context: Context) {
         val SECONDARY_FOLDER_PICKER_POSITION = stringPreferencesKey("apps_folder_picker_position_secondary")
         val PRIMARY_ITEM_FILL = stringPreferencesKey("apps_item_fill_primary")
         val SECONDARY_ITEM_FILL = stringPreferencesKey("apps_item_fill_secondary")
+        val PRIMARY_FOLDER_STRIP_STYLE = stringPreferencesKey("apps_folder_strip_style_primary")
+        val SECONDARY_FOLDER_STRIP_STYLE = stringPreferencesKey("apps_folder_strip_style_secondary")
     }
 }

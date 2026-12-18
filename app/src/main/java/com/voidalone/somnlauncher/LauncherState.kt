@@ -138,6 +138,7 @@ enum class SomnSettingsAction {
     CYCLE_APPS_SELECTION_PANEL,
     CYCLE_APPS_FOLDER_PICKER_POSITION,
     CYCLE_APPS_ITEM_FILL,
+    CYCLE_FOLDER_STRIP_STYLE,
     CHOOSE_BACKDROP,
     CLEAR_BACKDROP,
     FOCAL_LEFT,
@@ -177,7 +178,8 @@ internal fun orderedSettingsActions(
             SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
             SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
             SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION,
-            SomnSettingsAction.CYCLE_APPS_ITEM_FILL
+            SomnSettingsAction.CYCLE_APPS_ITEM_FILL,
+            SomnSettingsAction.CYCLE_FOLDER_STRIP_STYLE
         )
         SettingsCategory.DISPLAY -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
@@ -263,6 +265,8 @@ class LauncherState(
     internal var appsFolderPickerPositions by mutableStateOf(AppsFolderPickerPositions())
         private set
     internal var appsItemFills by mutableStateOf(AppsItemFills())
+        private set
+    internal var folderStripStyles by mutableStateOf(FolderStripStyles())
         private set
     internal var launcherThemes by mutableStateOf(LauncherThemes())
         private set
@@ -381,6 +385,10 @@ class LauncherState(
 
     internal fun updateAppsItemFills(fills: AppsItemFills) {
         appsItemFills = fills
+    }
+
+    internal fun updateFolderStripStyles(styles: FolderStripStyles) {
+        folderStripStyles = styles
     }
 
     internal fun updateLauncherThemes(themes: LauncherThemes) {
@@ -726,6 +734,24 @@ class LauncherState(
         )
     }
 
+    internal fun touchClearApplicationsQuery(surface: LauncherSurface): Boolean {
+        val current = surfaceState(surface)
+        if (current.currentSpace != SpaceId.APPLICATIONS || current.applications.query.isEmpty() ||
+            appContextMenu?.source == surface || appFolderPicker?.surface == surface ||
+            !activateForTouch(surface)
+        ) return false
+        updateSurface(surface, current.copy(applications = clearApplicationsQuery(current.applications)))
+        return true
+    }
+
+    private fun clearApplicationsQuery(applications: ApplicationsState): ApplicationsState =
+        if (applications.folderSearch != null) {
+            val folder = applications.leaveFolderSearch()
+            folder.reconcile(applicationsCatalog(folder))
+        } else {
+            applications.withQuery("", applicationsCatalog(applications))
+        }
+
     fun consumeApplicationsImeRequest(surface: LauncherSurface, revision: Long) {
         val current = surfaceState(surface)
         updateSurface(
@@ -1035,12 +1061,10 @@ class LauncherState(
         val current = surfaceState(surface)
         val applications = current.applications
         val next = when {
-            applications.folderSearch != null -> applications.leaveFolderSearch().let {
-                it.reconcile(applicationsCatalog(it))
-            }
+            applications.folderSearch != null -> clearApplicationsQuery(applications)
             applications.interactionTarget == ApplicationsInteractionTarget.SEARCH ->
                 applications.targetResults()
-            applications.query.isNotEmpty() -> applications.withQuery("", apps)
+            applications.query.isNotEmpty() -> clearApplicationsQuery(applications)
             else -> applications.resetListToTop(applicationsCatalog(applications))
         }
         updateSurface(surface, current.copy(applications = next))

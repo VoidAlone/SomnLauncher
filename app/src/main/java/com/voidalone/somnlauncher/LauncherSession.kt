@@ -171,6 +171,21 @@ class LauncherSession(private val application: Application) {
             }.collectLatest(state::updateAppsItemFills)
         }
         processScope.launch {
+            appsDrawerLayoutPreferences.folderStripStyles.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=folder_strip_style_read_failed", error)
+                state.updateStatus("Couldn't load folder strip style")
+            }.collectLatest { styles ->
+                for (surface in LauncherSurface.entries) {
+                    if (state.appsFolderPickerPositions[surface] == AppsFolderPickerPosition.BOTTOM_STRIP &&
+                        (styles[surface] == FolderStripStyle.ADAPTIVE_DOTS) !=
+                        (state.folderStripStyles[surface] == FolderStripStyle.ADAPTIVE_DOTS)
+                    ) applicationsViewportRegistry.invalidateSurface(surface)
+                }
+                state.updateFolderStripStyles(styles)
+            }
+        }
+        processScope.launch {
             appearancePreferences.themes.catch { error ->
                 if (error !is IOException) throw error
                 Log.e(LAUNCHER_TAG, "event=appearance_read_failed", error)
@@ -531,6 +546,14 @@ class LauncherSession(private val application: Application) {
                 } catch (error: IOException) {
                     Log.e(LAUNCHER_TAG, "event=apps_item_fill_save_failed surface=$surface", error)
                     state.updateStatus("Couldn't save app item fill")
+                }
+            }
+            SomnSettingsAction.CYCLE_FOLDER_STRIP_STYLE -> processScope.launch {
+                try {
+                    appsDrawerLayoutPreferences.cycleFolderStripStyle(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=folder_strip_style_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save folder strip style")
                 }
             }
             SomnSettingsAction.CHOOSE_BACKDROP -> {

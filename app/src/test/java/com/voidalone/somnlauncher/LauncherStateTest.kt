@@ -429,6 +429,63 @@ class LauncherStateTest {
     }
 
     @Test
+    fun clearingFolderSearchReturnsToItsOriginalSelectionOnOnlyThatDisplay() {
+        val state = activeSecondaryState()
+        val top = LauncherSurface.PRIMARY
+        val bottom = LauncherSurface.SECONDARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        val gamma = testApp("Gamma")
+        state.showApps(listOf(alpha, beta, gamma))
+        state.setSpace(top, SpaceId.APPLICATIONS)
+        state.setSpace(bottom, SpaceId.APPLICATIONS)
+        state.updateAppFolders(listOf(AppFolder("Tools", setOf(beta.componentKey, gamma.componentKey))))
+        state.updateApplicationsQuery(top, "beta")
+        state.chooseAppCollection(bottom, "Tools")
+        state.select(bottom, 1)
+        assertTrue(state.touchSearch(bottom))
+        state.updateApplicationsQuery(bottom, "alpha")
+        val topBefore = state.applicationsState(top)
+
+        assertTrue(state.touchClearApplicationsQuery(bottom))
+
+        val cleared = state.applicationsState(bottom)
+        assertEquals("", cleared.query)
+        assertNull(cleared.folderSearch)
+        assertNull(cleared.pendingImeRequestRevision)
+        assertEquals(ApplicationsInteractionTarget.LIST, cleared.interactionTarget)
+        assertEquals(listOf(beta, gamma), state.projectedApps(bottom))
+        assertSame(gamma, state.selectedApp(bottom))
+        assertEquals(topBefore, state.applicationsState(top))
+    }
+
+    @Test
+    fun clearingAllAppsSearchDoesNotRetargetInputOrRequestIme() {
+        val state = LauncherState()
+        val surface = LauncherSurface.PRIMARY
+        val alpha = testApp("Alpha")
+        val beta = testApp("Beta")
+        state.showApps(listOf(alpha, beta))
+        state.setSpace(surface, SpaceId.APPLICATIONS)
+        state.updateApplicationsQuery(surface, "beta")
+        val before = state.applicationsState(surface)
+
+        assertTrue(state.touchClearApplicationsQuery(surface))
+        assertEquals(before.copy(query = ""), state.applicationsState(surface))
+        assertEquals(listOf(alpha, beta), state.projectedApps(surface))
+        assertFalse(state.touchClearApplicationsQuery(surface))
+
+        assertTrue(state.touchSearch(surface))
+        val revision = checkNotNull(state.applicationsState(surface).pendingImeRequestRevision)
+        state.consumeApplicationsImeRequest(surface, revision)
+        state.updateApplicationsQuery(surface, "beta")
+        val editing = state.applicationsState(surface)
+
+        assertTrue(state.touchClearApplicationsQuery(surface))
+        assertEquals(editing.copy(query = ""), state.applicationsState(surface))
+    }
+
+    @Test
     fun addPickerCapturesSourceAppAndBackFromNamingReturnsToPicker() {
         val state = LauncherState()
         val surface = LauncherSurface.PRIMARY

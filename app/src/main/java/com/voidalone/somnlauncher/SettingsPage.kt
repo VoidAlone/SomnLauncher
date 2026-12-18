@@ -107,7 +107,8 @@ internal fun SettingsPage(
                             val (title, detail) = settingsActionCopy(
                                 action, state.backdropSettings, state.appsDrawerLayouts[surface],
                                 state.appsSelectionPanels[surface], state.appsFolderPickerPositions[surface],
-                                state.appsItemFills[surface], state.launcherThemes[surface],
+                                state.appsItemFills[surface], state.folderStripStyles[surface],
+                                state.launcherThemes[surface],
                                 state.immersiveModes[surface], activityWindow
                             )
                             SelectableAction(row + firstListIndex, selected, title, detail, onSelectAndActivate)
@@ -126,6 +127,7 @@ private fun settingsActionCopy(
     selectionPanel: AppsSelectionPanel,
     folderPickerPosition: AppsFolderPickerPosition,
     itemFill: AppsItemFill,
+    folderStripStyle: FolderStripStyle,
     theme: LauncherTheme,
     immersive: Boolean,
     activityWindow: Boolean
@@ -150,6 +152,8 @@ private fun settingsActionCopy(
         "${folderPickerPosition.title} • Activate to switch this display"
     SomnSettingsAction.CYCLE_APPS_ITEM_FILL -> "App item fill" to
         "${itemFill.title} • Idle tiles and rows on this display"
+    SomnSettingsAction.CYCLE_FOLDER_STRIP_STYLE -> "Folder strip style" to
+        "${folderStripStyle.title} • Used with the Bottom strip picker"
     SomnSettingsAction.CHOOSE_BACKDROP -> "Choose Somn backdrop" to "Select one static image"
     SomnSettingsAction.CLEAR_BACKDROP -> "Clear backdrop" to
         if (settings.uri == null) "Solid fallback already active" else "Return to solid fallback"

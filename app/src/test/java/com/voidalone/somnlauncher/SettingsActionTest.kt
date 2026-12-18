@@ -45,7 +45,8 @@ class SettingsActionTest {
                 SomnSettingsAction.CYCLE_APPS_DRAWER_LAYOUT,
                 SomnSettingsAction.CYCLE_APPS_SELECTION_PANEL,
                 SomnSettingsAction.CYCLE_APPS_FOLDER_PICKER_POSITION,
-                SomnSettingsAction.CYCLE_APPS_ITEM_FILL
+                SomnSettingsAction.CYCLE_APPS_ITEM_FILL,
+                SomnSettingsAction.CYCLE_FOLDER_STRIP_STYLE
             ),
             orderedSettingsActions(diagnosticsAvailable = false, category = SettingsCategory.DRAWER)
         )

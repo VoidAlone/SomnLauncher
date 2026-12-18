@@ -420,3 +420,15 @@ Package IDs shown in dated sections before the permanent identity migration are 
 - The follow-up uses one cursor treatment at rest and in motion. Grid scroll clamps to available room, and the cursor interpolates from its last drawn position to the tile's final position on the same animation clock. Far/offscreen recoveries retain the snap path. List and touch scroll behavior are unchanged.
 - Debug build and unit tests passed; the Thor retest felt much smoother. Horizontal cursor movement remains immediate.
 - Left/Right now uses the same 100 ms cursor glide without starting vertical scroll. It can finish an already-moving row, and it stops at either edge of the row; no wrapping or new setting. Debug build and unit tests passed; installed for a Thor feel check.
+
+## Folder strip icon styles
+
+- **Settings → Drawer → Folder strip style** cycles the existing **Labels**, **Adaptive dots** (active icon and name), **Semantic dots** (icons for every folder), and **Compact tabs** (icons, labels, active underline). The choice is per display and only affects the Bottom strip. Adaptive dots adds a line for the active name; other styles retain the existing footer height.
+- Familiar folder names use built-in vector icons, other names use a folder icon, and All Apps has a home icon. Touch targets, accessible names, overflow reveal, folder context gestures, and controller shortcuts are retained. Custom folder icons and app icon packs are separate work.
+- Debug build and unit tests passed; the user liked the result on Thor.
+
+## Search clear and scope
+
+- The Apps search bar labels its scope **All Apps**, including while browsing a folder. An accessible **Clear search** × appears for a nonempty query, separate from the editor's tap-to-open-keyboard region.
+- Clearing a folder search restores the original folder and selection, like Back. In All Apps it clears only the text without changing edit mode or requesting the keyboard. Both actions are local to the display.
+- Debug build and unit tests passed; installed on the Thor for a feel check.

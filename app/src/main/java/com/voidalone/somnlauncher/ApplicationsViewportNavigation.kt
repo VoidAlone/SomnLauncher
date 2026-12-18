@@ -39,7 +39,8 @@ internal data class ApplicationsViewportMeasurementIdentity(
     val query: String,
     val catalog: List<LauncherApp>,
     val collection: String?,
-    val folderPickerPosition: AppsFolderPickerPosition
+    val folderPickerPosition: AppsFolderPickerPosition,
+    val adaptiveStripLabel: Boolean = false
 )
 
 internal fun LauncherState.applicationsViewportMeasurementIdentity(
@@ -50,7 +51,9 @@ internal fun LauncherState.applicationsViewportMeasurementIdentity(
         query = applications.query,
         catalog = apps,
         collection = applications.folderName.takeIf { applications.folderSearch == null },
-        folderPickerPosition = appsFolderPickerPositions[surface]
+        folderPickerPosition = appsFolderPickerPositions[surface],
+        adaptiveStripLabel = appsFolderPickerPositions[surface] == AppsFolderPickerPosition.BOTTOM_STRIP &&
+            folderStripStyles[surface] == FolderStripStyle.ADAPTIVE_DOTS
     )
 }
 
