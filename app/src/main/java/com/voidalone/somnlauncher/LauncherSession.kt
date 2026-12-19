@@ -223,14 +223,35 @@ class LauncherSession(private val application: Application) {
                 state.updateStatus("Couldn't load display appearance")
             }.collectLatest { themes ->
                 for (surface in LauncherSurface.entries) {
-                    if (themes[surface].appearance().shellInset !=
-                        state.launcherThemes[surface].appearance().shellInset
-                    ) {
+                    val inset = themes[surface].effectiveShellInset(state.launcherOuterGaps[surface])
+                    if (inset != state.effectiveShellInset(surface)) {
                         applicationsViewportRegistry.invalidateSurface(surface)
                     }
                 }
                 state.updateLauncherThemes(themes)
             }
+        }
+        processScope.launch {
+            appearancePreferences.outerGaps.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=outer_gap_read_failed", error)
+                state.updateStatus("Couldn't load outer gap")
+            }.collectLatest { gaps ->
+                for (surface in LauncherSurface.entries) {
+                    val inset = state.launcherThemes[surface].effectiveShellInset(gaps[surface])
+                    if (inset != state.effectiveShellInset(surface)) {
+                        applicationsViewportRegistry.invalidateSurface(surface)
+                    }
+                }
+                state.updateLauncherOuterGaps(gaps)
+            }
+        }
+        processScope.launch {
+            appearancePreferences.cornerStyles.catch { error ->
+                if (error !is IOException) throw error
+                Log.e(LAUNCHER_TAG, "event=corner_style_read_failed", error)
+                state.updateStatus("Couldn't load corner style")
+            }.collectLatest(state::updateLauncherCornerStyles)
         }
         processScope.launch {
             appearancePreferences.immersiveModes.catch { error ->
@@ -397,7 +418,13 @@ class LauncherSession(private val application: Application) {
             return
         }
         when (command) {
-            LauncherCommand.UP, LauncherCommand.DOWN, LauncherCommand.LEFT, LauncherCommand.RIGHT,
+            LauncherCommand.LEFT, LauncherCommand.RIGHT -> {
+                val surface = state.logicalFocus
+                val step = state.selectedOuterGapStep(surface, command)
+                if (step != null) adjustOuterGap(surface, step)
+                else navigateFromLogicalFocus(state, command, applicationsViewportRegistry)
+            }
+            LauncherCommand.UP, LauncherCommand.DOWN,
             LauncherCommand.PREVIOUS_SPACE, LauncherCommand.NEXT_SPACE ->
                 navigateFromLogicalFocus(state, command, applicationsViewportRegistry)
             LauncherCommand.CONFIRM -> activateSelection(
@@ -540,6 +567,15 @@ class LauncherSession(private val application: Application) {
                     state.updateStatus("Couldn't save display appearance")
                 }
             }
+            SomnSettingsAction.CYCLE_CORNER_STYLE -> processScope.launch {
+                try {
+                    appearancePreferences.cycleCornerStyle(surface)
+                } catch (error: IOException) {
+                    Log.e(LAUNCHER_TAG, "event=corner_style_save_failed surface=$surface", error)
+                    state.updateStatus("Couldn't save corner style")
+                }
+            }
+            SomnSettingsAction.ADJUST_OUTER_GAP -> adjustOuterGap(surface, OuterGapAdjustment.RESET)
             SomnSettingsAction.CYCLE_APP_ICON_PACK -> processScope.launch {
                 val installed = state.appIconPackSettings.installed
                 if (installed.isEmpty()) {
@@ -733,8 +769,29 @@ class LauncherSession(private val application: Application) {
         }
     }
 
-    fun selectAndActivateTouchedSetting(host: ComponentActivity, surface: LauncherSurface, index: Int) {
-        if (state.touchSelectSetting(surface, index)) activateSelection(host, surface)
+    internal fun selectAndActivateTouchedSetting(
+        host: ComponentActivity,
+        surface: LauncherSurface,
+        index: Int,
+        outerGapAdjustment: OuterGapAdjustment?
+    ) {
+        if (outerGapAdjustment != null &&
+            state.settingsActions(surface).getOrNull(index) != SomnSettingsAction.ADJUST_OUTER_GAP
+        ) return
+        if (!state.touchSelectSetting(surface, index)) return
+        if (outerGapAdjustment == null) activateSelection(host, surface)
+        else adjustOuterGap(surface, outerGapAdjustment)
+    }
+
+    private fun adjustOuterGap(surface: LauncherSurface, adjustment: OuterGapAdjustment) {
+        processScope.launch {
+            try {
+                appearancePreferences.adjustOuterGap(surface, adjustment)
+            } catch (error: IOException) {
+                Log.e(LAUNCHER_TAG, "event=outer_gap_save_failed surface=$surface", error)
+                state.updateStatus("Couldn't save outer gap")
+            }
+        }
     }
 
     internal fun activateAppItem(surface: LauncherSurface, app: LauncherApp, action: AppItemAction) {

@@ -31,7 +31,7 @@ internal data class SomnPalette(
     val focusBorder: Color get() = accent
 }
 
-internal class SomnAppearance(
+internal data class SomnAppearance(
     val colors: SomnPalette,
     val shellInset: Dp,
     val panelShape: Shape = RectangleShape,
@@ -98,10 +98,30 @@ private val SoftAppearance = SomnAppearance(
     appsScrimAlpha = 0.62f
 )
 
-internal fun LauncherTheme.appearance(): SomnAppearance = when (this) {
-    LauncherTheme.TERMINAL -> TerminalAppearance
-    LauncherTheme.SOFT -> SoftAppearance
+internal fun LauncherTheme.appearance(
+    cornerStyle: LauncherCornerStyle = LauncherCornerStyle.PRESET
+): SomnAppearance {
+    val preset = when (this) {
+        LauncherTheme.TERMINAL -> TerminalAppearance
+        LauncherTheme.SOFT -> SoftAppearance
+    }
+    return when (cornerStyle) {
+        LauncherCornerStyle.PRESET -> preset
+        LauncherCornerStyle.SQUARE -> preset.copy(
+            panelShape = RectangleShape,
+            itemShape = RectangleShape,
+            navigatorTabShape = RectangleShape
+        )
+        LauncherCornerStyle.ROUNDED -> preset.copy(
+            panelShape = SoftAppearance.panelShape,
+            itemShape = SoftAppearance.itemShape,
+            navigatorTabShape = SoftAppearance.navigatorTabShape
+        )
+    }
 }
+
+internal fun LauncherTheme.effectiveShellInset(outerGapDp: Int?): Dp =
+    outerGapDp?.dp ?: appearance().shellInset
 
 internal val LocalSomnAppearance = staticCompositionLocalOf { TerminalAppearance }
 
@@ -109,6 +129,7 @@ internal object SomnSpacing {
     val HairlineInset = 2.dp
     val Tight = 3.dp
     val Small = 4.dp
+    val PaneGap = 4.dp
     val ActionVertical = 5.dp
     val Compact = 6.dp
     val Standard = 7.dp

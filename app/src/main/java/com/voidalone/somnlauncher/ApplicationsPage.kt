@@ -147,7 +147,7 @@ internal fun ApplicationsPage(
         ) { modifier ->
             when (pickerPlacement) {
                 AppsFolderPickerPlacement.SIDE_RAIL ->
-                    Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Standard)) {
+                    Row(modifier, horizontalArrangement = Arrangement.spacedBy(SomnSpacing.PaneGap)) {
                         AppsCollectionRail(state, surface, applications)
                         results(Modifier.weight(1f).fillMaxHeight())
                     }

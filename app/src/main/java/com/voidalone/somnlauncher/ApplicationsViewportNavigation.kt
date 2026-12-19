@@ -1,5 +1,6 @@
 package com.voidalone.somnlauncher
 
+import androidx.compose.ui.unit.Dp
 import java.util.concurrent.atomic.AtomicLong
 
 data class ApplicationsViewportGeneration(val value: Long) {
@@ -40,6 +41,7 @@ internal data class ApplicationsViewportMeasurementIdentity(
     val catalog: List<LauncherApp>,
     val collection: String?,
     val folderPickerPosition: AppsFolderPickerPosition,
+    val shellInset: Dp,
     val adaptiveStripLabel: Boolean = false
 )
 
@@ -52,6 +54,7 @@ internal fun LauncherState.applicationsViewportMeasurementIdentity(
         catalog = apps,
         collection = applications.folderName.takeIf { applications.folderSearch == null },
         folderPickerPosition = appsFolderPickerPositions[surface],
+        shellInset = effectiveShellInset(surface),
         adaptiveStripLabel = appsFolderPickerPositions[surface] == AppsFolderPickerPosition.BOTTOM_STRIP &&
             folderStripStyles[surface] == FolderStripStyle.ADAPTIVE_DOTS
     )

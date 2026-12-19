@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +32,7 @@ internal fun SettingsPage(
     state: LauncherState,
     surface: LauncherSurface,
     activityWindow: Boolean,
-    onSelectAndActivate: (Int) -> Unit
+    onSelectAndActivate: (Int, OuterGapAdjustment?) -> Unit
 ) {
     val category = state.surfaceState(surface).settingsCategory
     val actions = state.settingsActions(surface)
@@ -84,7 +85,7 @@ internal fun SettingsPage(
                                     if (backSelected) colors.selection else Color.Transparent,
                                     appearance.itemShape
                                 )
-                                .clickable(role = Role.Button) { onSelectAndActivate(0) }
+                                .clickable(role = Role.Button) { onSelectAndActivate(0, null) }
                                 .padding(horizontal = SomnSpacing.Standard),
                             contentAlignment = Alignment.Center
                         ) {
@@ -104,19 +105,108 @@ internal fun SettingsPage(
                         controlsReference(selectedRow)
                     } else {
                         itemsIndexed(actions.drop(firstListIndex), key = { _, action -> action.name }) { row, action ->
+                            val index = row + firstListIndex
                             val (title, detail) = settingsActionCopy(
                                 action, state.backdropSettings, state.appsDrawerLayouts[surface],
                                 state.appsSelectionPanels[surface], state.appsFolderPickerPositions[surface],
                                 state.appsItemFills[surface], state.folderStripStyles[surface],
-                                state.launcherThemes[surface], state.appIconPackSettings,
+                                state.launcherThemes[surface], state.launcherCornerStyles[surface],
+                                state.launcherOuterGaps[surface],
+                                state.appIconPackSettings,
                                 state.immersiveModes[surface], activityWindow
                             )
-                            SelectableAction(row + firstListIndex, selected, title, detail, onSelectAndActivate)
+                            if (action == SomnSettingsAction.ADJUST_OUTER_GAP) {
+                                OuterGapRow(
+                                    selected = index == selected,
+                                    title = title,
+                                    detail = detail,
+                                    effectiveGapDp = state.effectiveShellInset(surface).value.toInt(),
+                                    usesPreset = state.launcherOuterGaps[surface] == null,
+                                    onAdjust = { onSelectAndActivate(index, it) }
+                                )
+                            } else {
+                                SelectableAction(index, selected, title, detail) { onSelectAndActivate(it, null) }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OuterGapRow(
+    selected: Boolean,
+    title: String,
+    detail: String,
+    effectiveGapDp: Int,
+    usesPreset: Boolean,
+    onAdjust: (OuterGapAdjustment) -> Unit
+) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = SomnSpacing.Tight)
+            .border(
+                SomnBorderTokens.StandardWidth,
+                if (selected) colors.focusBorder else colors.border,
+                appearance.itemShape
+            )
+            .background(if (selected) colors.selection else Color.Transparent, appearance.itemShape)
+            .padding(SomnSpacing.Comfortable)
+    ) {
+        Text(if (selected) "▶ " else "  ", color = colors.accent)
+        Column(verticalArrangement = Arrangement.spacedBy(SomnSpacing.Tight)) {
+            Text(
+                title,
+                color = colors.primaryText,
+                fontFamily = SomnTypographyRoles.ActionTitle.fontFamily,
+                fontWeight = SomnTypographyRoles.ActionTitle.fontWeight,
+                fontSize = SomnTypographyRoles.ActionTitle.fontSize
+            )
+            Text(
+                detail,
+                color = colors.mutedText,
+                fontFamily = SomnTypographyRoles.CommandHint.fontFamily,
+                fontSize = SomnTypographyRoles.CommandHint.fontSize
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(SomnSpacing.Small)) {
+                OuterGapButton("−", "Decrease outer gap", effectiveGapDp > MIN_OUTER_GAP_DP) {
+                    onAdjust(OuterGapAdjustment.DECREASE)
+                }
+                OuterGapButton("+", "Increase outer gap", effectiveGapDp < MAX_OUTER_GAP_DP) {
+                    onAdjust(OuterGapAdjustment.INCREASE)
+                }
+                OuterGapButton("Preset", "Reset outer gap to preset", !usesPreset) {
+                    onAdjust(OuterGapAdjustment.RESET)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OuterGapButton(label: String, actionLabel: String, enabled: Boolean, onClick: () -> Unit) {
+    val appearance = LocalSomnAppearance.current
+    val colors = appearance.colors
+    Box(
+        Modifier.widthIn(min = SomnDensityTokens.ChromeTouchTarget)
+            .heightIn(min = SomnDensityTokens.ChromeTouchTarget)
+            .border(
+                SomnBorderTokens.StandardWidth,
+                if (enabled) colors.enabledActionBorder else colors.disabledActionBorder,
+                appearance.itemShape
+            )
+            .clickable(enabled = enabled, onClickLabel = actionLabel, role = Role.Button, onClick = onClick)
+            .padding(horizontal = SomnSpacing.Standard),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label, color = if (enabled) colors.primaryText else colors.mutedText,
+            fontSize = SomnTypographyRoles.Metadata.fontSize
+        )
     }
 }
 
@@ -129,6 +219,8 @@ private fun settingsActionCopy(
     itemFill: AppsItemFill,
     folderStripStyle: FolderStripStyle,
     theme: LauncherTheme,
+    cornerStyle: LauncherCornerStyle,
+    outerGapDp: Int?,
     iconPacks: AppIconPackSettings,
     immersive: Boolean,
     activityWindow: Boolean
@@ -140,6 +232,12 @@ private fun settingsActionCopy(
     SomnSettingsAction.BACK_TO_SETTINGS -> "Back" to "Return to Settings"
     SomnSettingsAction.CYCLE_APPEARANCE -> "Theme" to
         "${theme.title} • Activate to switch this display"
+    SomnSettingsAction.CYCLE_CORNER_STYLE -> "Corner style" to
+        "${cornerStyle.title} • Activate to switch this display"
+    SomnSettingsAction.ADJUST_OUTER_GAP -> {
+        val value = outerGapDp?.let { "$it dp" } ?: "Preset (${theme.appearance().shellInset.value.toInt()} dp)"
+        "Outer gap" to "$value • ←/→ Adjust • A/Enter Reset"
+    }
     SomnSettingsAction.CYCLE_APP_ICON_PACK -> "App icons" to iconPacks.detail
     SomnSettingsAction.TOGGLE_IMMERSIVE -> "Immersive mode" to when {
         !activityWindow -> "${if (immersive) "On" else "Off"} • Applies in Somn activities only"

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,7 +55,7 @@ internal fun LauncherShell(
 ) {
     val space = state.space(surface)
     val active = state.logicalFocus == surface
-    val appearance = state.launcherThemes[surface].appearance()
+    val appearance = state.launcherThemes[surface].appearance(state.launcherCornerStyles[surface])
     // Older decor already fits the content. For enforced edge-to-edge, respect the
     // visible insets (including IME) without taking space for hidden bars.
     val contentInsets = if (activityWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -65,7 +66,7 @@ internal fun LauncherShell(
     CompositionLocalProvider(LocalSomnAppearance provides appearance) {
         SomnBackdrop(state.backdropSettings, space, allowSystemWallpaper) {
             Box(Modifier.fillMaxSize().then(contentInsets)) {
-                Column(Modifier.fillMaxSize().padding(appearance.shellInset)) {
+                Column(Modifier.fillMaxSize().padding(state.effectiveShellInset(surface))) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         content()
                         TransientStatus(
@@ -75,6 +76,9 @@ internal fun LauncherShell(
                             surfaceIsActive = active,
                             modifier = Modifier.align(Alignment.TopEnd)
                         )
+                    }
+                    if (space == SpaceId.APPLICATIONS) {
+                        Spacer(Modifier.height(SomnSpacing.PaneGap))
                     }
                     SpatialNavigator(
                         space = space,

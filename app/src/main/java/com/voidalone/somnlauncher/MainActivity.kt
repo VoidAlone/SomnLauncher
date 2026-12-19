@@ -98,8 +98,8 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                     onAppItemAction = { app, action ->
                         session.activateAppItem(LauncherSurface.PRIMARY, app, action)
                     },
-                    onSelectAndActivateSetting = {
-                        session.selectAndActivateTouchedSetting(this, LauncherSurface.PRIMARY, it)
+                    onSelectAndActivateSetting = { index, adjustment ->
+                        session.selectAndActivateTouchedSetting(this, LauncherSurface.PRIMARY, index, adjustment)
                     },
                     onActivate = { session.activateTouchedSelection(this, LauncherSurface.PRIMARY) },
                     onSpaceChange = { state.touchSpace(LauncherSurface.PRIMARY, it) },
@@ -269,8 +269,8 @@ class MainActivity : ComponentActivity(), BackdropPickerOwner {
                 appItemAction = { app, action ->
                     session.activateAppItem(LauncherSurface.SECONDARY, app, action)
                 },
-                selectAndActivateSetting = { index ->
-                    session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, index)
+                selectAndActivateSetting = { index, adjustment ->
+                    session.selectAndActivateTouchedSetting(this, LauncherSurface.SECONDARY, index, adjustment)
                 },
                 activate = { session.activateTouchedSelection(this, LauncherSurface.SECONDARY) },
                 spaceChange = { space -> state.touchSpace(LauncherSurface.SECONDARY, space) },
@@ -347,7 +347,7 @@ private class LauncherPresentation(
     private val commandSink: (LauncherCommand) -> Unit,
     private val inputSink: (SemanticInputResult) -> Boolean,
     private val appItemAction: (LauncherApp, AppItemAction) -> Unit,
-    private val selectAndActivateSetting: (Int) -> Unit,
+    private val selectAndActivateSetting: (Int, OuterGapAdjustment?) -> Unit,
     private val activate: () -> Unit,
     private val spaceChange: (SpaceId) -> Unit,
     private val retryDiscovery: () -> Unit,

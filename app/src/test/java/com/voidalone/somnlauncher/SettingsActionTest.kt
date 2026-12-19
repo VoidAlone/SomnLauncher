@@ -1,6 +1,7 @@
 package com.voidalone.somnlauncher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SettingsActionTest {
@@ -20,11 +21,13 @@ class SettingsActionTest {
     }
 
     @Test
-    fun appearanceContainsThemeAndAllBackdropActions() {
+    fun appearanceContainsThemeCornerStyleOuterGapAndAllBackdropActions() {
         assertEquals(
             listOf(
                 SomnSettingsAction.BACK_TO_SETTINGS,
                 SomnSettingsAction.CYCLE_APPEARANCE,
+                SomnSettingsAction.CYCLE_CORNER_STYLE,
+                SomnSettingsAction.ADJUST_OUTER_GAP,
                 SomnSettingsAction.CYCLE_APP_ICON_PACK,
                 SomnSettingsAction.CHOOSE_BACKDROP,
                 SomnSettingsAction.CLEAR_BACKDROP,
@@ -36,6 +39,26 @@ class SettingsActionTest {
             ),
             orderedSettingsActions(diagnosticsAvailable = true, category = SettingsCategory.APPEARANCE)
         )
+    }
+
+    @Test
+    fun horizontalInputStepsOnlyWhileOuterGapIsSelected() {
+        val surface = LauncherSurface.PRIMARY
+        val state = LauncherState()
+        val left = LauncherCommand.LEFT
+        val right = LauncherCommand.RIGHT
+        assertNull(state.selectedOuterGapStep(surface, left))
+        state.touchSpace(surface, SpaceId.SETTINGS)
+        assertNull(state.selectedOuterGapStep(surface, right))
+        state.openSettingsCategory(surface, SettingsCategory.APPEARANCE)
+        assertNull(state.selectedOuterGapStep(surface, right)) // Theme
+        val index = state.settingsActions(surface).indexOf(SomnSettingsAction.ADJUST_OUTER_GAP)
+        state.touchSelectSetting(surface, index)
+        assertEquals(OuterGapAdjustment.DECREASE, state.selectedOuterGapStep(surface, left))
+        assertEquals(OuterGapAdjustment.INCREASE, state.selectedOuterGapStep(surface, right))
+        assertNull(state.selectedOuterGapStep(surface, LauncherCommand.DOWN))
+        state.navigate(LauncherCommand.DOWN, surface)
+        assertNull(state.selectedOuterGapStep(surface, left))
     }
 
     @Test

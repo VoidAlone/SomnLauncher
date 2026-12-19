@@ -133,6 +133,8 @@ enum class SomnSettingsAction {
     OPEN_CONTROLS,
     BACK_TO_SETTINGS,
     CYCLE_APPEARANCE,
+    CYCLE_CORNER_STYLE,
+    ADJUST_OUTER_GAP,
     CYCLE_APP_ICON_PACK,
     TOGGLE_IMMERSIVE,
     CYCLE_APPS_DRAWER_LAYOUT,
@@ -166,6 +168,8 @@ internal fun orderedSettingsActions(
         SettingsCategory.APPEARANCE -> listOf(
             SomnSettingsAction.BACK_TO_SETTINGS,
             SomnSettingsAction.CYCLE_APPEARANCE,
+            SomnSettingsAction.CYCLE_CORNER_STYLE,
+            SomnSettingsAction.ADJUST_OUTER_GAP,
             SomnSettingsAction.CYCLE_APP_ICON_PACK,
             SomnSettingsAction.CHOOSE_BACKDROP,
             SomnSettingsAction.CLEAR_BACKDROP,
@@ -271,6 +275,10 @@ class LauncherState(
     internal var folderStripStyles by mutableStateOf(FolderStripStyles())
         private set
     internal var launcherThemes by mutableStateOf(LauncherThemes())
+        private set
+    internal var launcherCornerStyles by mutableStateOf(LauncherCornerStyles())
+        private set
+    internal var launcherOuterGaps by mutableStateOf(LauncherOuterGaps())
         private set
     internal var appIconPackSettings by mutableStateOf(AppIconPackSettings())
         private set
@@ -398,6 +406,17 @@ class LauncherState(
     internal fun updateLauncherThemes(themes: LauncherThemes) {
         launcherThemes = themes
     }
+
+    internal fun updateLauncherCornerStyles(styles: LauncherCornerStyles) {
+        launcherCornerStyles = styles
+    }
+
+    internal fun updateLauncherOuterGaps(gaps: LauncherOuterGaps) {
+        launcherOuterGaps = gaps
+    }
+
+    internal fun effectiveShellInset(surface: LauncherSurface) =
+        launcherThemes[surface].effectiveShellInset(launcherOuterGaps[surface])
 
     internal fun updateAppIconPackSettings(settings: AppIconPackSettings) {
         appIconPackSettings = settings
@@ -559,6 +578,17 @@ class LauncherState(
 
     internal fun selectedSettingsAction(surface: LauncherSurface): SomnSettingsAction? =
         settingsActions(surface).getOrNull(selection(surface))
+
+    internal fun selectedOuterGapStep(surface: LauncherSurface, command: LauncherCommand): OuterGapAdjustment? {
+        if (space(surface) != SpaceId.SETTINGS ||
+            selectedSettingsAction(surface) != SomnSettingsAction.ADJUST_OUTER_GAP
+        ) return null
+        return when (command) {
+            LauncherCommand.LEFT -> OuterGapAdjustment.DECREASE
+            LauncherCommand.RIGHT -> OuterGapAdjustment.INCREASE
+            else -> null
+        }
+    }
 
     fun selection(surface: LauncherSurface): Int {
         val surfaceState = surfaceState(surface)

@@ -17,7 +17,7 @@ internal fun LauncherScreen(
     applicationsViewportTouchEpoch: Long,
     surface: LauncherSurface,
     onAppItemAction: (LauncherApp, AppItemAction) -> Unit,
-    onSelectAndActivateSetting: (Int) -> Unit,
+    onSelectAndActivateSetting: (Int, OuterGapAdjustment?) -> Unit,
     onActivate: () -> Unit,
     onSpaceChange: (SpaceId) -> Unit,
     onRetryDiscovery: () -> Unit,
