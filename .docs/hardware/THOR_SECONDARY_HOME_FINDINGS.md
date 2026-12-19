@@ -5,8 +5,7 @@ secondary-Home ownership on the AYN Thor. It consolidates the final conclusions,
 the evidence behind them, the misleading intermediate observations, and the
 resulting Somn architecture.
 
-For the chronological hardware record, including superseded hypotheses, see
-[THOR_DUAL_SCREEN_OBSERVATIONS.md](THOR_DUAL_SCREEN_OBSERVATIONS.md).
+For the current launcher feature inventory, see [Somn status](../README.md).
 
 ## Executive summary
 
@@ -45,6 +44,27 @@ OEM package pin.
 
 Display IDs are runtime identifiers. Somn discovers them and never persists
 display 4 as configuration.
+
+## Display and input observations
+
+- The top and bottom panels expose independent windows, activity stacks, and
+  touch controllers. In the observed landscape setup, Top was 1920 × 1080 and
+  Bottom was 1240 × 1080. Android classified the lower touch viewport as
+  external despite the built-in panel. Don't persist input device IDs or assume
+  both panels rotate together.
+- The tested controller had no associated display. Events followed Android
+  window focus, and showing a `Presentation` did not transfer that focus.
+  Somn's Y/F changes only its logical target while Somn owns input; it does not
+  change system-wide controller routing.
+- The hardware square button maps to `KEYCODE_BUTTON_SELECT` (Apps Options).
+  Controller B can be paired with `KEYCODE_BACK`; Somn suppresses duplicates
+  while keeping standalone system Back scoped to the receiving window. Pass
+  precursor D-pad hat motion through Android's generic-motion handler so it
+  can synthesize the key events.
+- The display probe successfully requested Bottom via
+  `ActivityOptions.setLaunchDisplayId()`. A shared task affinity initially moved
+  the launcher task with it; isolating the probe's task fixed that. This proves
+  placement for the probe, not for every app or every window/keyguard state.
 
 ## Android's secondary-Home model
 
@@ -113,9 +133,8 @@ An earlier historical probe recorded
 `config_useSystemProvidedLauncherForSecondary=true`. Its cause was never
 established. The final conclusion uses the repeated live lookup returning
 `false`, inspection of the device's exact framework artifacts, and observed
-runtime resolution before and after a cold reboot. The old value remains in the
-chronological notes as superseded evidence rather than being treated as current
-device policy.
+runtime resolution before and after a cold reboot. The earlier value is not
+current device policy.
 
 Launcher3 itself is installed as a privileged system-extension package:
 
@@ -247,7 +266,7 @@ Somn retains three host forms, but only one is the normal secondary Home.
 
 `SecondaryWorkspaceActivity`:
 
-- Is an ordinary standard activity, not a Home owner.
+- Runs as an ordinary `type=standard` task, not a Home owner.
 - Exists only for the narrow case where Somn's normal launcher icon is invoked
   from a non-primary display.
 - Uses a separate affinity and `singleTask` identity to avoid duplicates.
@@ -265,8 +284,9 @@ The Compose `Presentation` path:
 - Is dismissed before launching another activity onto the secondary display so
   it cannot visually cover that activity.
 
-All persistent launcher windows remain opaque. Somn does not depend on exposing
-Launcher3, another task, or the system wallpaper through transparent pixels.
+The native Home windows can show Android's wallpaper layer. This does not expose
+Launcher3 or an underlying app task. The explicit lower workspace and
+Presentation are not native wallpaper hosts.
 
 ## Mjolnir does not replace the secondary Home
 
@@ -309,6 +329,9 @@ Somn never writes this setting and never persists a display ID. A recognized
 Thor uses it only to refine the generic public `Display.state`. An unavailable
 or OFF secondary display forces Somn logical focus back to primary; Android
 remains responsible for native Home restoration when the panel is usable.
+Repeated OFF→ON checks restored the lower surface with its page and selection
+intact without moving logical focus back to it. Mode `0` or `2` does not override
+an OFF report from the public display state.
 
 ## Safe diagnostic procedure
 
@@ -419,7 +442,7 @@ The correct Somn design is therefore:
 - no Launcher3 disablement or firmware modification;
 - a narrow explicit icon-entry compatibility path;
 - an ordinary-app-only Presentation fallback;
-- opaque launcher composition and conservative read-only Thor panel detection.
+- conservative read-only Thor panel detection.
 
 This behavior was confirmed through exact framework bytecode inspection,
 package-restricted resolution, a physical lower-display Home action, clean cold
